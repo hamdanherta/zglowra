@@ -55,7 +55,15 @@ export const ContactPage: React.FC = () => {
                 </div>
                 <div>
                   <h4 className="font-bold text-brand-text mb-1">WhatsApp &amp; Telepon</h4>
-                  <p>0812-3456-7890 (Layanan Konsultasi Cepat)</p>
+                  <a
+                    href="https://wa.me/628139746331"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-brand-text hover:underline"
+                  >
+                    08139746331
+                  </a>
+                  <span className="text-brand-text-body/70"> (Layanan Konsultasi Cepat)</span>
                 </div>
               </div>
 

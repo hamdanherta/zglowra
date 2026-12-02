@@ -128,7 +128,14 @@ export const Footer: React.FC = () => {
               </div>
               <div className="flex items-center gap-3">
                 <Phone className="w-4 h-4 text-brand-text flex-shrink-0" />
-                <span>0812-3456-7890</span>
+                <a
+                  href="https://wa.me/628139746331"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-brand-text font-semibold transition-colors"
+                >
+                  08139746331 (WhatsApp)
+                </a>
               </div>
               <div className="flex items-center gap-3">
                 <Mail className="w-4 h-4 text-brand-text flex-shrink-0" />
@@ -138,11 +145,10 @@ export const Footer: React.FC = () => {
 
             <div className="mt-6">
               <p className="text-xs font-semibold uppercase tracking-wider text-brand-text-body/70 mb-2">
-                Metode Pembayaran Transfer
+                Metode Pembayaran
               </p>
               <div className="flex items-center gap-2">
-                <span className="px-3 py-1 bg-white rounded-full text-xs font-bold text-[#003B70] shadow-sm">BCA</span>
-                <span className="px-3 py-1 bg-white rounded-full text-xs font-bold text-[#002D62] shadow-sm">Mandiri</span>
+                <span className="px-3 py-1 bg-white rounded-full text-xs font-bold text-brand-text shadow-sm">QRIS</span>
                 <span className="px-3 py-1 bg-white rounded-full text-xs font-bold text-[#00529C] shadow-sm">BRI</span>
               </div>
             </div>

@@ -141,6 +141,23 @@ router.get('/products', async (req, res) => {
     sql += ' ORDER BY p.id DESC';
 
     const [products] = await pool.query(sql, params);
+
+    if (products.length > 0) {
+      const ids = products.map((p) => p.id);
+      const [allImages] = await pool.query(
+        'SELECT id, product_id, path_original, path_medium, path_thumb, is_primary, sort_order FROM product_images WHERE product_id IN (?) ORDER BY is_primary DESC, sort_order ASC, id ASC',
+        [ids]
+      );
+      const imgMap = {};
+      for (const img of allImages) {
+        if (!imgMap[img.product_id]) imgMap[img.product_id] = [];
+        imgMap[img.product_id].push(img);
+      }
+      for (const prod of products) {
+        prod.images = imgMap[prod.id] || [];
+      }
+    }
+
     return res.json({ success: true, products });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Gagal memuat produk.' });
@@ -172,14 +189,22 @@ router.post('/products', upload.array('images', 6), async (req, res) => {
     const productId = result.insertId;
 
     // Process uploaded images into WebP
+    const requestedCoverIdx = parseInt(req.body.cover_index ?? '0', 10);
+    const validCoverIdx =
+      req.files && requestedCoverIdx >= 0 && requestedCoverIdx < req.files.length
+        ? requestedCoverIdx
+        : 0;
+
     if (req.files && req.files.length > 0) {
       for (let i = 0; i < req.files.length; i++) {
         const file = req.files[i];
         const variants = await imageService.store(file.buffer, 'products');
+        const isPrimary = i === validCoverIdx ? 1 : 0;
+        const sortOrder = isPrimary ? 0 : i + 1;
         await pool.query(`
           INSERT INTO product_images (product_id, path_original, path_medium, path_thumb, is_primary, sort_order)
           VALUES (?, ?, ?, ?, ?, ?)
-        `, [productId, variants.path_original, variants.path_medium, variants.path_thumb, i === 0 ? 1 : 0, i]);
+        `, [productId, variants.path_original, variants.path_medium, variants.path_thumb, isPrimary, sortOrder]);
       }
     }
 
@@ -233,15 +258,65 @@ router.put('/products/:id', upload.array('images', 6), async (req, res) => {
       `, [productId, diff, newStock]);
     }
 
+    // Handle deleted existing images
+    if (req.body.deleted_image_ids) {
+      try {
+        const deletedIds = JSON.parse(req.body.deleted_image_ids);
+        if (Array.isArray(deletedIds) && deletedIds.length > 0) {
+          await pool.query(
+            'DELETE FROM product_images WHERE product_id = ? AND id IN (?)',
+            [productId, deletedIds]
+          );
+        }
+      } catch {}
+    }
+
     // If new images uploaded
+    const insertedNewImageIds = [];
     if (req.files && req.files.length > 0) {
       for (let i = 0; i < req.files.length; i++) {
         const file = req.files[i];
         const variants = await imageService.store(file.buffer, 'products');
-        await pool.query(`
+        const [imgRes] = await pool.query(`
           INSERT INTO product_images (product_id, path_original, path_medium, path_thumb, is_primary, sort_order)
           VALUES (?, ?, ?, ?, 0, ?)
         `, [productId, variants.path_original, variants.path_medium, variants.path_thumb, i + 10]);
+        insertedNewImageIds.push(imgRes.insertId);
+      }
+    }
+
+    // Update Cover / Primary image selection if specified
+    const primaryExistingId = req.body.primary_image_id ? parseInt(req.body.primary_image_id, 10) : null;
+    const coverNewIdx = req.body.cover_new_index !== undefined && req.body.cover_new_index !== ''
+      ? parseInt(req.body.cover_new_index, 10)
+      : null;
+
+    if (coverNewIdx !== null && insertedNewImageIds[coverNewIdx]) {
+      await pool.query('UPDATE product_images SET is_primary = 0 WHERE product_id = ?', [productId]);
+      await pool.query(
+        'UPDATE product_images SET is_primary = 1, sort_order = 0 WHERE id = ? AND product_id = ?',
+        [insertedNewImageIds[coverNewIdx], productId]
+      );
+    } else if (primaryExistingId) {
+      await pool.query('UPDATE product_images SET is_primary = 0 WHERE product_id = ?', [productId]);
+      await pool.query(
+        'UPDATE product_images SET is_primary = 1, sort_order = 0 WHERE id = ? AND product_id = ?',
+        [primaryExistingId, productId]
+      );
+    } else {
+      // Ensure at least one remaining image is marked primary
+      const [primRows] = await pool.query(
+        'SELECT id FROM product_images WHERE product_id = ? AND is_primary = 1',
+        [productId]
+      );
+      if (primRows.length === 0) {
+        const [firstImg] = await pool.query(
+          'SELECT id FROM product_images WHERE product_id = ? ORDER BY sort_order ASC, id ASC LIMIT 1',
+          [productId]
+        );
+        if (firstImg.length > 0) {
+          await pool.query('UPDATE product_images SET is_primary = 1, sort_order = 0 WHERE id = ?', [firstImg[0].id]);
+        }
       }
     }
 

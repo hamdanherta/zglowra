@@ -16,6 +16,8 @@ import {
   RefreshCw,
   X,
   CheckCircle,
+  Landmark,
+  MessageCircle,
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -25,7 +27,7 @@ import Input from '../components/ui/Input';
 import Modal from '../components/ui/Modal';
 import { toast } from 'sonner';
 
-const QRIS_SESSION_DURATION_SECONDS = 15 * 60; // 15 menit
+const PAYMENT_MODAL_DURATION_SECONDS = 15 * 60; // 15 menit
 const QRIS_CHANNELS = [
   'QRIS Umum',
   'GoPay',
@@ -34,6 +36,12 @@ const QRIS_CHANNELS = [
   'ShopeePay',
   'Mobile Banking',
 ];
+
+const DEFAULT_BRI_ACCOUNT = {
+  bank: 'BRI',
+  number: '5635 0101 5586 502',
+  holder: 'Zahratul Afra',
+};
 
 const formatCountdown = (totalSeconds: number) => {
   const safe = Math.max(0, totalSeconds);
@@ -54,15 +62,18 @@ export const CheckoutPage: React.FC = () => {
   const [selectedAddressId, setSelectedAddressId] = useState<number | null>(null);
   const [couriers, setCouriers] = useState<any[]>([]);
   const [selectedCourier, setSelectedCourier] = useState<any>(null);
+  const [bankAccount, setBankAccount] = useState(DEFAULT_BRI_ACCOUNT);
+  const [storeWhatsapp, setStoreWhatsapp] = useState('628139746331');
   const [paymentMethod, setPaymentMethod] = useState('QRIS');
   const [orderNote, setOrderNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // QRIS Pre-Checkout Timer & Proof State
-  const [qrisTimeLeft, setQrisTimeLeft] = useState<number>(QRIS_SESSION_DURATION_SECONDS);
+  // Payment Modal State (QRIS Modal or Bank BRI Modal — only shown AFTER customer clicks Lanjut Pembayaran)
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [modalTimeLeft, setModalTimeLeft] = useState<number>(PAYMENT_MODAL_DURATION_SECONDS);
   const [qrisChannel, setQrisChannel] = useState<string>('QRIS Umum');
-  const [qrisProofFile, setQrisProofFile] = useState<File | null>(null);
-  const [qrisPreviewUrl, setQrisPreviewUrl] = useState<string | null>(null);
+  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [proofPreviewUrl, setProofPreviewUrl] = useState<string | null>(null);
   const [qrisZoomOpen, setQrisZoomOpen] = useState(false);
 
   // Address Modal
@@ -98,72 +109,88 @@ export const CheckoutPage: React.FC = () => {
         }
       });
 
-    // Load settings for courier list
+    // Load settings (couriers, bank account, WhatsApp)
     fetch('/api/settings')
       .then((r) => r.json())
       .then((d) => {
-        if (d.success && d.settings?.couriers) {
-          setCouriers(d.settings.couriers);
-          setSelectedCourier(d.settings.couriers[0]);
+        if (d.success && d.settings) {
+          if (d.settings.couriers) {
+            setCouriers(d.settings.couriers);
+            setSelectedCourier(d.settings.couriers[0]);
+          }
+          if (Array.isArray(d.settings.bank_accounts) && d.settings.bank_accounts.length > 0) {
+            const bri = d.settings.bank_accounts.find((b: any) => String(b.bank).toUpperCase() === 'BRI');
+            setBankAccount(bri || d.settings.bank_accounts[0]);
+          }
+          if (d.settings.store_whatsapp) {
+            setStoreWhatsapp(String(d.settings.store_whatsapp));
+          }
         }
       });
   }, [token, navigate, user]);
 
-  // Countdown timer active while QRIS is selected before checkout
+  // Countdown timer ONLY ticks while Payment Modal is open
   useEffect(() => {
-    if (paymentMethod !== 'QRIS') return;
-    if (qrisTimeLeft <= 0) return;
+    if (!paymentModalOpen) return;
+    if (modalTimeLeft <= 0) return;
 
     const interval = setInterval(() => {
-      setQrisTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      setModalTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [paymentMethod, qrisTimeLeft]);
+  }, [paymentModalOpen, modalTimeLeft]);
 
-  // Clean up object URL on unmount or file change
+  // Clean up preview blob URL
   useEffect(() => {
     return () => {
-      if (qrisPreviewUrl) {
-        URL.revokeObjectURL(qrisPreviewUrl);
+      if (proofPreviewUrl) {
+        URL.revokeObjectURL(proofPreviewUrl);
       }
     };
-  }, [qrisPreviewUrl]);
+  }, [proofPreviewUrl]);
 
-  const handleSelectPaymentMethod = (method: string) => {
-    setPaymentMethod(method);
-    if (method === 'QRIS' && qrisTimeLeft <= 0) {
-      setQrisTimeLeft(QRIS_SESSION_DURATION_SECONDS);
+  const handleOpenPaymentModal = () => {
+    if (!selectedAddressId) {
+      toast.error('Silakan pilih atau tambahkan alamat pengiriman terlebih dahulu.');
+      return;
     }
+    const activeAddress = addresses.find((a) => a.id === selectedAddressId);
+    if (!activeAddress) {
+      toast.error('Alamat tidak valid.');
+      return;
+    }
+    setModalTimeLeft(PAYMENT_MODAL_DURATION_SECONDS);
+    setPaymentModalOpen(true);
   };
 
-  const handleRefreshQrisTimer = () => {
-    setQrisTimeLeft(QRIS_SESSION_DURATION_SECONDS);
-    toast.success('Sesi pembayaran QRIS diperbarui (15 menit).');
+  const handleRefreshTimer = () => {
+    setModalTimeLeft(PAYMENT_MODAL_DURATION_SECONDS);
+    toast.success('Timer pembayaran diperbarui (15 menit).');
   };
 
-  const handleQrisFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleProofFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       if (file.size > 10 * 1024 * 1024) {
         toast.error('Ukuran file bukti pembayaran maksimal 10 MB.');
         return;
       }
-      if (qrisPreviewUrl) URL.revokeObjectURL(qrisPreviewUrl);
-      setQrisProofFile(file);
-      setQrisPreviewUrl(URL.createObjectURL(file));
+      if (proofPreviewUrl) URL.revokeObjectURL(proofPreviewUrl);
+      setProofFile(file);
+      setProofPreviewUrl(URL.createObjectURL(file));
     }
   };
 
-  const handleRemoveQrisProof = () => {
-    if (qrisPreviewUrl) URL.revokeObjectURL(qrisPreviewUrl);
-    setQrisProofFile(null);
-    setQrisPreviewUrl(null);
+  const handleRemoveProof = () => {
+    if (proofPreviewUrl) URL.revokeObjectURL(proofPreviewUrl);
+    setProofFile(null);
+    setProofPreviewUrl(null);
   };
 
-  const handleCopyAmount = (amount: number) => {
-    navigator.clipboard.writeText(String(Math.round(amount)));
-    toast.success('Nominal tagihan berhasil disalin!');
+  const handleCopyText = (text: string, label: string) => {
+    navigator.clipboard.writeText(text);
+    toast.success(`${label} berhasil disalin!`);
   };
 
   const handleCreateAddress = async (e: React.FormEvent) => {
@@ -201,24 +228,19 @@ export const CheckoutPage: React.FC = () => {
   const shippingCost = selectedCourier ? parseFloat(selectedCourier.cost) : 15000;
   const finalTotal = Math.max(0, subtotal - discountAmount + shippingCost);
   const isQrisSelected = paymentMethod === 'QRIS';
-  const isQrisExpired = isQrisSelected && qrisTimeLeft <= 0;
-  const qrisProgressPercent = Math.round((qrisTimeLeft / QRIS_SESSION_DURATION_SECONDS) * 100);
-  const isQrisWarning = isQrisSelected && qrisTimeLeft > 0 && qrisTimeLeft <= 120;
+  const isTimerExpired = paymentModalOpen && modalTimeLeft <= 0;
+  const isTimerWarning = paymentModalOpen && modalTimeLeft > 0 && modalTimeLeft <= 120;
+  const progressPercent = Math.round((modalTimeLeft / PAYMENT_MODAL_DURATION_SECONDS) * 100);
 
-  const handleCreateOrder = async () => {
-    if (!selectedAddressId) {
-      toast.error('Silakan pilih atau tambahkan alamat pengiriman terlebih dahulu.');
-      return;
-    }
-
+  const handleConfirmCheckout = async () => {
     const activeAddress = addresses.find((a) => a.id === selectedAddressId);
     if (!activeAddress) {
-      toast.error('Alamat tidak valid.');
+      toast.error('Alamat pengiriman tidak valid.');
       return;
     }
 
-    if (isQrisExpired) {
-      toast.error('Waktu sesi QRIS telah habis. Klik "Perbarui Timer QRIS" terlebih dahulu.');
+    if (isTimerExpired) {
+      toast.error('Waktu sesi pembayaran telah habis. Klik "Perbarui Timer" terlebih dahulu.');
       return;
     }
 
@@ -251,11 +273,16 @@ export const CheckoutPage: React.FC = () => {
 
       const data = await res.json();
       if (data.success && data.order) {
-        // Jika pelanggan membayar via QRIS dan sudah mengunggah bukti sebelum checkout, langsung kirim ke Admin!
-        if (isQrisSelected && qrisProofFile) {
+        // Jika pelanggan sudah mengunggah bukti bayar di dalam modal, langsung kirim ke Admin!
+        if (proofFile) {
           const payForm = new FormData();
-          payForm.append('proof', qrisProofFile);
-          payForm.append('bank', qrisChannel === 'QRIS Umum' ? 'QRIS' : `QRIS - ${qrisChannel}`);
+          payForm.append('proof', proofFile);
+          const bankLabel = isQrisSelected
+            ? qrisChannel === 'QRIS Umum'
+              ? 'QRIS'
+              : `QRIS - ${qrisChannel}`
+            : bankAccount.bank || 'BRI';
+          payForm.append('bank', bankLabel);
           payForm.append('amount', String(data.order.total));
 
           const payRes = await fetch(`/api/customer/orders/${data.order.code}/payment`, {
@@ -265,17 +292,19 @@ export const CheckoutPage: React.FC = () => {
           });
           const payData = await payRes.json();
 
+          setPaymentModalOpen(false);
           await clearCart();
           if (payData.success) {
-            toast.success('Pesanan dan bukti pembayaran QRIS berhasil dikirim ke Admin!');
+            toast.success('Pesanan & bukti pembayaran berhasil dikirim ke Admin!');
             navigate(`/akun/pesanan/${data.order.code}`);
           } else {
-            toast.error(payData.message || 'Pesanan dibuat, silakan unggah ulang bukti QRIS.');
+            toast.error(payData.message || 'Pesanan dibuat, silakan unggah ulang bukti pembayaran.');
             navigate(`/pesanan/${data.order.code}/pembayaran`);
           }
           return;
         }
 
+        setPaymentModalOpen(false);
         toast.success('Pesanan berhasil dibuat!');
         await clearCart();
         navigate(`/pesanan/${data.order.code}/pembayaran`);
@@ -297,6 +326,8 @@ export const CheckoutPage: React.FC = () => {
       </div>
     );
   }
+
+  const cleanWa = storeWhatsapp.replace(/[^0-9]/g, '').replace(/^0/, '62') || '628139746331';
 
   return (
     <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16">
@@ -404,11 +435,11 @@ export const CheckoutPage: React.FC = () => {
             </div>
           </Card>
 
-          {/* 3. Metode Pembayaran (QRIS + Transfer Bank) */}
+          {/* 3. Pilih Metode Pembayaran (Clean selector only — modal opens upon Lanjut Pembayaran) */}
           <Card className="p-6">
             <h2 className="font-serif text-xl font-bold text-brand-text flex items-center gap-2 mb-4">
               <CreditCard className="w-5 h-5 text-brand-gold" aria-hidden="true" />
-              Metode Pembayaran
+              Pilih Metode Pembayaran
             </h2>
 
             <div className="space-y-3">
@@ -426,7 +457,10 @@ export const CheckoutPage: React.FC = () => {
                     name="paymentMethod"
                     value="QRIS"
                     checked={isQrisSelected}
-                    onChange={(e) => handleSelectPaymentMethod(e.target.value)}
+                    onChange={(e) => {
+                      setPaymentMethod(e.target.value);
+                      handleRemoveProof();
+                    }}
                     className="accent-brand-text cursor-pointer"
                   />
                   <div className="flex items-center gap-2.5">
@@ -443,267 +477,58 @@ export const CheckoutPage: React.FC = () => {
                     </div>
                   </div>
                 </div>
-                <span className="text-xs font-bold bg-white text-brand-text px-3 py-1 rounded-full shrink-0 shadow-sm">
-                  Scan QRIS
+                <span className="text-[11px] font-bold bg-white text-brand-text px-3 py-1 rounded-full shrink-0 shadow-sm">
+                  QRIS
                 </span>
               </label>
 
-              {/* Transfer Bank Options */}
-              {['Transfer Bank BCA', 'Transfer Bank Mandiri', 'Transfer Bank BRI'].map((bank) => (
-                <label
-                  key={bank}
-                  className={`flex items-center justify-between p-4 rounded-2xl cursor-pointer transition-all ${
-                    paymentMethod === bank
-                      ? 'bg-brand-coral-soft shadow-[0_0_0_3px_rgba(221,105,91,0.4)]'
-                      : 'bg-brand-soft hover:bg-[#fedbd7]/50'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="radio"
-                      name="paymentMethod"
-                      value={bank}
-                      checked={paymentMethod === bank}
-                      onChange={(e) => handleSelectPaymentMethod(e.target.value)}
-                      className="accent-brand-text cursor-pointer"
-                    />
-                    <span className="text-sm font-bold text-brand-text-body">{bank}</span>
+              {/* Transfer Bank BRI Option */}
+              <label
+                className={`flex items-center justify-between p-4 rounded-2xl cursor-pointer transition-all ${
+                  paymentMethod === 'Transfer Bank BRI'
+                    ? 'bg-brand-coral-soft shadow-[0_0_0_3px_rgba(221,105,91,0.4)]'
+                    : 'bg-brand-soft hover:bg-[#fedbd7]/50'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="Transfer Bank BRI"
+                    checked={paymentMethod === 'Transfer Bank BRI'}
+                    onChange={(e) => {
+                      setPaymentMethod(e.target.value);
+                      handleRemoveProof();
+                    }}
+                    className="accent-brand-text cursor-pointer"
+                  />
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-white text-[#00529C] flex items-center justify-center shadow-sm shrink-0">
+                      <Landmark className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div>
+                      <span className="text-sm font-bold text-brand-text-body block">
+                        Transfer Bank BRI
+                      </span>
+                      <span className="text-[11px] text-brand-text-body/70">
+                        Transfer ke rekening resmi BRI a.n. {bankAccount.holder}
+                      </span>
+                    </div>
                   </div>
-                  <span className="text-xs font-semibold text-brand-gold">Verifikasi Manual</span>
-                </label>
-              ))}
+                </div>
+                <span className="text-[11px] font-bold bg-white text-[#00529C] px-3 py-1 rounded-full shrink-0 shadow-sm">
+                  BRI
+                </span>
+              </label>
             </div>
 
-            {/* QRIS PRE-CHECKOUT PANEL WITH COUNTDOWN TIMER */}
-            {isQrisSelected ? (
-              <div className="mt-6 p-5 sm:p-6 rounded-[28px] bg-brand-soft space-y-5">
-                {/* Timer Bar Header */}
-                <div
-                  className={`p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                    isQrisExpired
-                      ? 'bg-[#FCE8E6] text-[#C5221F]'
-                      : isQrisWarning
-                        ? 'bg-[#FEF7E0] text-[#B06000]'
-                        : 'bg-white text-brand-text shadow-sm'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                        isQrisExpired
-                          ? 'bg-white/80 text-[#C5221F]'
-                          : isQrisWarning
-                            ? 'bg-white/80 text-[#B06000]'
-                            : 'bg-brand-coral-soft text-brand-text'
-                      }`}
-                    >
-                      <Clock className="w-5 h-5" aria-hidden="true" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold uppercase tracking-wider">
-                        {isQrisExpired ? 'Sesi Pembayaran QRIS Berakhir' : 'Batas Waktu Pembayaran QRIS'}
-                      </p>
-                      <p className="text-[11px] opacity-80">
-                        {isQrisExpired
-                          ? 'Perbarui timer QRIS sebelum menekan tombol Checkout.'
-                          : 'Scan kode QRIS di bawah dan selesaikan bayar sebelum checkout.'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 justify-between sm:justify-end">
-                    <span
-                      className="font-mono text-2xl font-bold tracking-wider"
-                      aria-live="polite"
-                      data-testid="qris-checkout-timer"
-                    >
-                      {formatCountdown(qrisTimeLeft)}
-                    </span>
-                    {isQrisExpired && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={handleRefreshQrisTimer}
-                        icon={<RefreshCw className="w-3.5 h-3.5" />}
-                      >
-                        Perbarui Timer
-                      </Button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Timer Progress Bar */}
-                <div className="w-full h-1.5 bg-white rounded-full overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all duration-1000 ${
-                      isQrisExpired
-                        ? 'bg-[#C5221F]'
-                        : isQrisWarning
-                          ? 'bg-[#B06000]'
-                          : 'bg-brand-text'
-                    }`}
-                    style={{ width: `${qrisProgressPercent}%` }}
-                  />
-                </div>
-
-                {/* QRIS Image + Details & Proof Upload */}
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-                  {/* Left: QRIS Image */}
-                  <div className="md:col-span-5 bg-white rounded-2xl p-4 shadow-sm text-center">
-                    <img
-                      src="/qris-zfree-glow.jpg"
-                      alt="QRIS Zfree_glow Pakaian NMID ID1026649876616"
-                      width={260}
-                      height={360}
-                      className={`w-full max-w-[240px] mx-auto rounded-xl object-contain ${
-                        isQrisExpired ? 'opacity-40 grayscale' : ''
-                      }`}
-                    />
-                    <div className="mt-3 flex items-center justify-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setQrisZoomOpen(true)}
-                        className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-brand-soft hover:bg-brand-coral-soft text-brand-text text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        Perbesar
-                      </button>
-                      <a
-                        href="/qris-zfree-glow.jpg"
-                        download="QRIS-Zfree-Glow.jpg"
-                        className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-brand-soft hover:bg-brand-coral-soft text-brand-text text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                        Unduh
-                      </a>
-                    </div>
-                  </div>
-
-                  {/* Right: Nominal + Channel + Upload Proof */}
-                  <div className="md:col-span-7 space-y-4">
-                    <div className="bg-white rounded-2xl p-4 shadow-sm space-y-2">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-brand-text-body/70">Merchant QRIS</span>
-                        <strong className="text-brand-text">Zfree_glow, Pakaian</strong>
-                      </div>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-brand-text-body/70">NMID</span>
-                        <strong className="font-mono text-brand-text-body">ID1026649876616</strong>
-                      </div>
-                      <div className="pt-2 flex items-center justify-between gap-3">
-                        <div>
-                          <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-text-body/60 block">
-                            Nominal Pembayaran
-                          </span>
-                          <span className="font-serif text-xl font-bold text-brand-text">
-                            Rp {finalTotal.toLocaleString('id-ID')}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyAmount(finalTotal)}
-                          className="min-h-[40px] px-3.5 py-2 rounded-xl bg-brand-soft hover:bg-brand-coral-soft text-brand-text text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                        >
-                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                          Salin Nominal
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Optional E-Wallet / App Channel Selector */}
-                    <div>
-                      <span className="block text-xs font-bold uppercase tracking-wider text-brand-text-body mb-2">
-                        Aplikasi Pembayaran yang Digunakan
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        {QRIS_CHANNELS.map((ch) => (
-                          <button
-                            type="button"
-                            key={ch}
-                            onClick={() => setQrisChannel(ch)}
-                            className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                              qrisChannel === ch
-                                ? 'bg-brand-text text-white shadow-button'
-                                : 'bg-white text-brand-text-body hover:bg-brand-coral-soft'
-                            }`}
-                          >
-                            {ch}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Upload QRIS Payment Proof before Checkout */}
-                    <div>
-                      <label
-                        htmlFor="qris-proof-input"
-                        className="block text-xs font-bold uppercase tracking-wider text-brand-text-body mb-2"
-                      >
-                        Unggah Bukti Bayar QRIS (Langsung Masuk Verifikasi Admin)
-                      </label>
-
-                      {qrisPreviewUrl ? (
-                        <div className="bg-white rounded-2xl p-3 shadow-sm flex items-center gap-4">
-                          <img
-                            src={qrisPreviewUrl}
-                            alt="Pratinjau Bukti Pembayaran QRIS"
-                            width={64}
-                            height={64}
-                            className="w-16 h-16 rounded-xl object-cover shrink-0 bg-brand-soft"
-                          />
-                          <div className="flex-1 min-w-0">
-                            <p className="text-xs font-bold text-brand-text flex items-center gap-1.5">
-                              <CheckCircle className="w-4 h-4 text-[#137333] shrink-0" aria-hidden="true" />
-                              Bukti QRIS Siap Dikirim
-                            </p>
-                            <p className="text-[11px] text-brand-text-body/70 truncate mt-0.5">
-                              {qrisProofFile?.name}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={handleRemoveQrisProof}
-                            aria-label="Hapus bukti pembayaran QRIS"
-                            className="w-9 h-9 rounded-xl bg-[#FCE8E6] text-[#C5221F] flex items-center justify-center hover:opacity-90 transition-opacity cursor-pointer shrink-0"
-                          >
-                            <X className="w-4 h-4" aria-hidden="true" />
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="relative bg-white hover:bg-brand-coral-soft/30 rounded-2xl p-4 text-center transition-colors shadow-sm cursor-pointer">
-                          <input
-                            id="qris-proof-input"
-                            type="file"
-                            accept="image/png, image/jpeg, image/jpg, image/webp"
-                            onChange={handleQrisFileChange}
-                            disabled={isQrisExpired}
-                            className="absolute inset-0 opacity-0 cursor-pointer disabled:cursor-not-allowed"
-                          />
-                          <div className="flex items-center justify-center gap-3">
-                            <div className="w-10 h-10 rounded-full bg-brand-soft text-brand-text flex items-center justify-center shrink-0">
-                              <Upload className="w-5 h-5" aria-hidden="true" />
-                            </div>
-                            <div className="text-left">
-                              <p className="text-xs font-bold text-brand-text">
-                                Pilih Screenshot Bukti Bayar QRIS
-                              </p>
-                              <p className="text-[11px] text-brand-text-body/60">
-                                JPG, PNG, atau WebP (maks. 10 MB). Bisa juga diunggah setelah buat pesanan.
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="mt-4 p-3 bg-brand-soft rounded-xl text-xs text-brand-text-body/70 flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-brand-gold shrink-0" aria-hidden="true" />
-                <span>Instruksi nomor rekening transfer akan ditampilkan setelah Anda menekan tombol Buat Pesanan.</span>
-              </div>
-            )}
+            <div className="mt-4 p-3 bg-brand-soft rounded-xl text-xs text-brand-text-body/75 flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-brand-gold shrink-0" aria-hidden="true" />
+              <span>
+                Kode QRIS atau nomor rekening beserta timer pembayaran akan ditampilkan setelah Anda menekan tombol{' '}
+                <strong>Lanjut Pembayaran</strong>.
+              </span>
+            </div>
           </Card>
 
           {/* 4. Catatan Pesanan */}
@@ -758,9 +583,7 @@ export const CheckoutPage: React.FC = () => {
               </div>
               <div className="flex justify-between">
                 <span>Metode Bayar</span>
-                <span className="font-bold text-brand-text">
-                  {isQrisSelected ? (qrisChannel === 'QRIS Umum' ? 'QRIS' : `QRIS (${qrisChannel})`) : paymentMethod}
-                </span>
+                <span className="font-bold text-brand-text">{paymentMethod}</span>
               </div>
               {appliedVoucher && (
                 <div className="flex justify-between text-success">
@@ -776,53 +599,338 @@ export const CheckoutPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Compact Live QRIS Countdown inside sticky summary */}
-            {isQrisSelected && (
-              <div
-                className={`mt-5 p-3 rounded-2xl flex items-center justify-between text-xs ${
-                  isQrisExpired
-                    ? 'bg-[#FCE8E6] text-[#C5221F]'
-                    : isQrisWarning
-                      ? 'bg-[#FEF7E0] text-[#B06000]'
-                      : 'bg-brand-soft text-brand-text'
-                }`}
-              >
-                <span className="font-semibold flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  {isQrisExpired ? 'Sesi QRIS Habis' : 'Sisa Waktu QRIS'}
-                </span>
-                <span className="font-mono font-bold text-sm">{formatCountdown(qrisTimeLeft)}</span>
-              </div>
-            )}
-
             <Button
-              onClick={handleCreateOrder}
-              isLoading={isSubmitting}
-              disabled={isQrisExpired}
+              onClick={handleOpenPaymentModal}
               size="lg"
-              className="w-full mt-5"
-              icon={<ArrowRight className="w-5 h-5" />}
+              className="w-full mt-6"
+              icon={<ArrowRight className="w-4 h-4" />}
             >
-              {isQrisSelected
-                ? qrisProofFile
-                  ? 'Konfirmasi QRIS & Checkout'
-                  : 'Buat Pesanan & Bayar QRIS'
-                : 'Buat Pesanan Sekarang'}
+              Lanjut Pembayaran
             </Button>
-
-            {isQrisExpired && (
-              <button
-                type="button"
-                onClick={handleRefreshQrisTimer}
-                className="w-full mt-2.5 py-2.5 rounded-full bg-brand-soft hover:bg-brand-coral-soft text-brand-text text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                Perbarui Timer QRIS (15 Menit)
-              </button>
-            )}
           </Card>
         </div>
       </div>
+
+      {/* PAYMENT MODAL (QRIS MODAL OR BANK BRI TRANSFER MODAL WITH COUNTDOWN TIMER) */}
+      <Modal
+        isOpen={paymentModalOpen}
+        onClose={() => !isSubmitting && setPaymentModalOpen(false)}
+        title={isQrisSelected ? 'Pembayaran QRIS Zfree_glow' : 'Pembayaran Transfer Bank BRI'}
+        maxWidth="lg"
+      >
+        <div className="space-y-5">
+          {/* Timer Banner inside Modal */}
+          <div
+            className={`p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+              isTimerExpired
+                ? 'bg-[#FCE8E6] text-[#C5221F]'
+                : isTimerWarning
+                  ? 'bg-[#FEF7E0] text-[#B06000]'
+                  : 'bg-brand-soft text-brand-text'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shrink-0 shadow-sm">
+                <Clock className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider">
+                  {isTimerExpired ? 'Waktu Pembayaran Habis' : 'Batas Waktu Pembayaran'}
+                </p>
+                <p className="text-[11px] opacity-80">
+                  {isTimerExpired
+                    ? 'Klik Perbarui Timer untuk melanjutkan checkout.'
+                    : 'Selesaikan pembayaran sebelum waktu berakhir.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 justify-between sm:justify-end">
+              <span
+                className="font-mono text-2xl font-bold tracking-wider"
+                aria-live="polite"
+                data-testid="payment-modal-timer"
+              >
+                {formatCountdown(modalTimeLeft)}
+              </span>
+              {isTimerExpired && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleRefreshTimer}
+                  icon={<RefreshCw className="w-3.5 h-3.5" />}
+                >
+                  Perbarui Timer
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Progress Bar */}
+          <div className="w-full h-1.5 bg-brand-soft rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-1000 ${
+                isTimerExpired
+                  ? 'bg-[#C5221F]'
+                  : isTimerWarning
+                    ? 'bg-[#B06000]'
+                    : 'bg-brand-text'
+              }`}
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
+
+          {/* Payment Details: QRIS vs BRI */}
+          {isQrisSelected ? (
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+              {/* QRIS Image */}
+              <div className="md:col-span-5 bg-brand-soft rounded-2xl p-3 text-center">
+                <div className="bg-white rounded-xl p-2 shadow-sm">
+                  <img
+                    src="/qris-zfree-glow.jpg"
+                    alt="QRIS Zfree_glow Pakaian NMID ID1026649876616"
+                    width={240}
+                    height={330}
+                    className={`w-full max-w-[220px] mx-auto rounded-lg object-contain ${
+                      isTimerExpired ? 'opacity-40 grayscale' : ''
+                    }`}
+                  />
+                </div>
+                <div className="mt-2.5 flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setQrisZoomOpen(true)}
+                    className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-white hover:bg-brand-coral-soft text-brand-text text-[11px] font-bold flex items-center justify-center gap-1 shadow-sm transition-colors cursor-pointer"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    Perbesar
+                  </button>
+                  <a
+                    href="/qris-zfree-glow.jpg"
+                    download="QRIS-Zfree-Glow.jpg"
+                    className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-white hover:bg-brand-coral-soft text-brand-text text-[11px] font-bold flex items-center justify-center gap-1 shadow-sm transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    Unduh
+                  </a>
+                </div>
+              </div>
+
+              {/* QRIS Info & Channel */}
+              <div className="md:col-span-7 space-y-4">
+                <div className="bg-brand-soft rounded-2xl p-4 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-brand-text-body/70">Merchant</span>
+                    <strong className="text-brand-text">Zfree_glow, Pakaian</strong>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-brand-text-body/70">NMID</span>
+                    <strong className="font-mono text-brand-text-body">ID1026649876616</strong>
+                  </div>
+                  <div className="pt-2 flex items-center justify-between gap-2">
+                    <div>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-brand-text-body/60 block">
+                        Total Bayar
+                      </span>
+                      <span className="font-serif text-xl font-bold text-brand-text">
+                        Rp {finalTotal.toLocaleString('id-ID')}
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => handleCopyText(String(Math.round(finalTotal)), 'Nominal tagihan')}
+                      icon={<Copy className="w-3.5 h-3.5" />}
+                    >
+                      Salin Nominal
+                    </Button>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="block text-[11px] font-bold uppercase tracking-wider text-brand-text-body mb-2">
+                    Aplikasi Pembayaran QRIS
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {QRIS_CHANNELS.map((ch) => (
+                      <button
+                        type="button"
+                        key={ch}
+                        onClick={() => setQrisChannel(ch)}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold transition-all cursor-pointer ${
+                          qrisChannel === ch
+                            ? 'bg-brand-text text-white shadow-button'
+                            : 'bg-brand-soft text-brand-text-body hover:bg-brand-coral-soft'
+                        }`}
+                      >
+                        {ch}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* Bank BRI Transfer Detail Card inside Modal */
+            <div className="p-5 bg-brand-soft rounded-2xl space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl shadow-sm">
+                <div className="space-y-1">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#00529C] bg-[#E8F1FA] px-2.5 py-0.5 rounded-full">
+                    <Landmark className="w-3.5 h-3.5" aria-hidden="true" />
+                    Bank {bankAccount.bank}
+                  </span>
+                  <p className="font-mono text-xl sm:text-2xl font-bold text-brand-text tracking-wider pt-1">
+                    {bankAccount.number}
+                  </p>
+                  <p className="text-xs text-brand-text-body">
+                    Atas Nama: <strong className="text-brand-text">{bankAccount.holder}</strong>
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    handleCopyText(bankAccount.number.replace(/\s+/g, ''), 'Nomor rekening BRI')
+                  }
+                  icon={<Copy className="w-3.5 h-3.5" />}
+                >
+                  Salin No. Rek
+                </Button>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl shadow-sm">
+                <div>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-brand-text-body/60 block">
+                    Nominal Transfer Persis
+                  </span>
+                  <span className="font-serif text-2xl font-bold text-brand-text">
+                    Rp {finalTotal.toLocaleString('id-ID')}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => handleCopyText(String(Math.round(finalTotal)), 'Nominal transfer')}
+                  icon={<Copy className="w-3.5 h-3.5" />}
+                >
+                  Salin Nominal
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Upload Bukti Pembayaran inside Modal */}
+          <div>
+            <label
+              htmlFor="modal-payment-proof"
+              className="block text-[11px] font-bold uppercase tracking-wider text-brand-text-body mb-2"
+            >
+              Unggah Bukti Pembayaran (Langsung Masuk Verifikasi Admin)
+            </label>
+
+            {proofPreviewUrl ? (
+              <div className="bg-brand-soft rounded-2xl p-3 flex items-center gap-4">
+                <img
+                  src={proofPreviewUrl}
+                  alt="Pratinjau Bukti Pembayaran"
+                  width={64}
+                  height={64}
+                  className="w-16 h-16 rounded-xl object-cover shrink-0 bg-white shadow-sm"
+                />
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-bold text-brand-text flex items-center gap-1.5">
+                    <CheckCircle className="w-4 h-4 text-[#137333] shrink-0" aria-hidden="true" />
+                    Bukti Pembayaran Siap Dikirim
+                  </p>
+                  <p className="text-[11px] text-brand-text-body/70 truncate mt-0.5">
+                    {proofFile?.name}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRemoveProof}
+                  aria-label="Hapus bukti pembayaran"
+                  className="w-9 h-9 rounded-xl bg-[#FCE8E6] text-[#C5221F] flex items-center justify-center hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <div className="relative bg-brand-soft hover:bg-brand-coral-soft/40 rounded-2xl p-4 text-center transition-colors cursor-pointer">
+                <input
+                  id="modal-payment-proof"
+                  type="file"
+                  accept="image/png, image/jpeg, image/jpg, image/webp"
+                  onChange={handleProofFileChange}
+                  disabled={isTimerExpired}
+                  className="absolute inset-0 opacity-0 cursor-pointer disabled:cursor-not-allowed"
+                />
+                <div className="flex items-center justify-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-white text-brand-text flex items-center justify-center shrink-0 shadow-sm">
+                    <Upload className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <div className="text-left">
+                    <p className="text-xs font-bold text-brand-text">
+                      {isQrisSelected
+                        ? 'Pilih Screenshot Bukti Bayar QRIS'
+                        : 'Pilih Foto / Screenshot Bukti Transfer BRI'}
+                    </p>
+                    <p className="text-[11px] text-brand-text-body/60">
+                      JPG, PNG, atau WebP (maks. 10 MB). Opsional, bisa juga diunggah setelah buat pesanan.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Modal Action Footer */}
+          <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
+            <Button
+              type="button"
+              variant="soft"
+              size="md"
+              onClick={() => setPaymentModalOpen(false)}
+              disabled={isSubmitting}
+              className="w-full sm:w-auto"
+            >
+              Ubah Metode
+            </Button>
+            <Button
+              type="button"
+              size="md"
+              onClick={handleConfirmCheckout}
+              isLoading={isSubmitting}
+              disabled={isTimerExpired}
+              className="w-full sm:flex-1"
+              icon={<CheckCircle className="w-4 h-4" />}
+            >
+              {proofFile
+                ? isQrisSelected
+                  ? 'Konfirmasi QRIS & Buat Pesanan'
+                  : 'Konfirmasi Transfer & Buat Pesanan'
+                : 'Buat Pesanan Sekarang'}
+            </Button>
+          </div>
+
+          <div className="text-center pt-1">
+            <a
+              href={`https://wa.me/${cleanWa}?text=${encodeURIComponent(
+                `Halo ZGlowra, saya ingin konfirmasi pembayaran pesanan senilai Rp ${finalTotal.toLocaleString('id-ID')}.`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-brand-text-body/75 hover:text-brand-text transition-colors"
+            >
+              <MessageCircle className="w-3.5 h-3.5 text-[#25D366]" aria-hidden="true" />
+              Butuh bantuan? Hubungi WhatsApp 08139746331
+            </a>
+          </div>
+        </div>
+      </Modal>
 
       {/* QRIS ZOOM MODAL */}
       <Modal

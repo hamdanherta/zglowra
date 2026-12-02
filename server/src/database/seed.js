@@ -568,14 +568,12 @@ export async function runSeeder() {
     const defaultSettings = [
       { key: 'store_name', value: 'ZGlowra - Official Store Zfree Glow' },
       { key: 'store_tagline', value: 'Sentuhan Kemewahan Perawatan Kulit Tubuh Alami' },
-      { key: 'store_phone', value: '0812-3456-7890' },
-      { key: 'store_whatsapp', value: '6281234567890' },
+      { key: 'store_phone', value: '08139746331' },
+      { key: 'store_whatsapp', value: '628139746331' },
       { key: 'store_email', value: 'support@zglowra.com' },
       { key: 'store_address', value: 'Jl. Kemang Raya No. 88, Mampang Prapatan, Jakarta Selatan 12730' },
       { key: 'bank_accounts', value: JSON.stringify([
-        { bank: 'BCA', number: '8210987654', holder: 'PT ZFREE GLOW NUSANTARA' },
-        { bank: 'Mandiri', number: '1370098765432', holder: 'PT ZFREE GLOW NUSANTARA' },
-        { bank: 'BRI', number: '034101009876530', holder: 'PT ZFREE GLOW NUSANTARA' }
+        { bank: 'BRI', number: '5635 0101 5586 502', holder: 'Zahratul Afra' }
       ])},
       { key: 'couriers', value: JSON.stringify([
         { code: 'JNE', name: 'JNE Regular', cost: 15000, etd: '2-3 Hari' },

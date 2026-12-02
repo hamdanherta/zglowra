@@ -69,12 +69,8 @@ export const PaymentInstructionPage: React.FC = () => {
           const method = String(d.order.payment_method || '');
           if (method.toUpperCase().includes('QRIS')) {
             setSelectedBank('QRIS');
-          } else if (method.includes('Mandiri')) {
-            setSelectedBank('Mandiri');
-          } else if (method.includes('BRI')) {
+          } else {
             setSelectedBank('BRI');
-          } else if (method.includes('BCA')) {
-            setSelectedBank('BCA');
           }
 
           if (d.order.expired_at) {
@@ -180,9 +176,7 @@ export const PaymentInstructionPage: React.FC = () => {
   }
 
   const defaultBanks = bankAccounts.length > 0 ? bankAccounts : [
-    { bank: 'BCA', number: '8210987654', holder: 'PT ZFREE GLOW NUSANTARA' },
-    { bank: 'Mandiri', number: '1370098765432', holder: 'PT ZFREE GLOW NUSANTARA' },
-    { bank: 'BRI', number: '034101009876530', holder: 'PT ZFREE GLOW NUSANTARA' },
+    { bank: 'BRI', number: '5635 0101 5586 502', holder: 'Zahratul Afra' },
   ];
 
   const isQris = selectedBank === 'QRIS';
@@ -253,7 +247,7 @@ export const PaymentInstructionPage: React.FC = () => {
             Pilih Metode Pembayaran
           </h2>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-6">
+          <div className="grid grid-cols-2 gap-2 mb-6">
             <button
               type="button"
               onClick={() => setSelectedBank('QRIS')}
@@ -264,7 +258,7 @@ export const PaymentInstructionPage: React.FC = () => {
               }`}
             >
               <QrCode className="w-4 h-4" aria-hidden="true" />
-              QRIS
+              QRIS (Zfree_glow)
             </button>
             {defaultBanks.map((b) => (
               <button
@@ -277,7 +271,7 @@ export const PaymentInstructionPage: React.FC = () => {
                     : 'bg-brand-soft text-brand-text-body hover:bg-brand-coral-soft'
                 }`}
               >
-                {b.bank}
+                Transfer Bank {b.bank}
               </button>
             ))}
           </div>
@@ -362,7 +356,7 @@ export const PaymentInstructionPage: React.FC = () => {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => handleCopy(currentBank.number)}
+                onClick={() => handleCopy(currentBank.number.replace(/\s+/g, ''))}
                 icon={<Copy className="w-4 h-4" />}
               >
                 Salin Nomor
