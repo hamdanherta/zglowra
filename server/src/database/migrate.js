@@ -403,6 +403,32 @@ export async function runMigration() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
+    // 25. skin_consultations
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS skin_consultations (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        skin_type VARCHAR(100) NOT NULL,
+        skin_concerns JSON NULL,
+        skin_condition TEXT NOT NULL,
+        allergies VARCHAR(255) NULL,
+        current_routine TEXT NULL,
+        goal VARCHAR(255) NULL,
+        photo_path VARCHAR(255) NULL,
+        status ENUM('pending', 'answered') NOT NULL DEFAULT 'pending',
+        admin_reply TEXT NULL,
+        recommended_product_ids JSON NULL,
+        replied_by INT NULL,
+        replied_at DATETIME NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (replied_by) REFERENCES users(id) ON DELETE SET NULL,
+        INDEX idx_consult_user (user_id),
+        INDEX idx_consult_status (status)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
     await connection.query('SET FOREIGN_KEY_CHECKS = 1;');
     console.log('--- Migration completed successfully! ---');
   } catch (err) {

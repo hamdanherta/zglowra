@@ -23,6 +23,7 @@ import ProfilePage from './pages/ProfilePage';
 import WishlistPage from './pages/WishlistPage';
 import AboutPage from './pages/AboutPage';
 import ContactPage from './pages/ContactPage';
+import ConsultationPage from './pages/ConsultationPage';
 import StaticPage from './pages/StaticPage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
@@ -33,6 +34,7 @@ import AdminProducts from './pages/admin/AdminProducts';
 import AdminCategories from './pages/admin/AdminCategories';
 import AdminOrders from './pages/admin/AdminOrders';
 import AdminVerification from './pages/admin/AdminVerification';
+import AdminConsultations from './pages/admin/AdminConsultations';
 import AdminPurchases from './pages/admin/AdminPurchases';
 import AdminReports from './pages/admin/AdminReports';
 import AdminCustomers from './pages/admin/AdminCustomers';
@@ -85,6 +87,7 @@ export const App: React.FC = () => {
               <Route path="akun/wishlist" element={<WishlistPage />} />
               <Route path="tentang" element={<AboutPage />} />
               <Route path="kontak" element={<ContactPage />} />
+              <Route path="konsultasi" element={<ConsultationPage />} />
               <Route path="faq" element={<StaticPage />} />
               <Route path="syarat-ketentuan" element={<StaticPage />} />
               <Route path="kebijakan-privasi" element={<StaticPage />} />
@@ -107,6 +110,7 @@ export const App: React.FC = () => {
               <Route path="kategori" element={<AdminCategories />} />
               <Route path="pesanan" element={<AdminOrders />} />
               <Route path="verifikasi" element={<AdminVerification />} />
+              <Route path="konsultasi" element={<AdminConsultations />} />
               <Route path="pembelian" element={<AdminPurchases />} />
               <Route path="laporan-penjualan" element={<AdminReports type="sales" />} />
               <Route path="laporan-pembelian" element={<AdminReports type="purchases" />} />

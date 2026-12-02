@@ -1,20 +1,101 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { ShoppingBag, Heart, User, Search, Menu, X, LogOut, Package } from 'lucide-react';
+import {
+  ShoppingBag,
+  Heart,
+  User,
+  Search,
+  Menu,
+  X,
+  LogOut,
+  Package,
+  Bell,
+  MessageSquareHeart,
+  CheckCheck,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
+import { toast } from 'sonner';
 
 export const Navbar: React.FC = () => {
-  const { user, logout, isAdmin, isSupplier } = useAuth();
+  const { user, token, logout, isAdmin, isSupplier } = useAuth();
   const { cartCount } = useCart();
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
   const profileRef = useRef<HTMLDivElement>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
   const timeoutRef = useRef<any>(null);
+  const seenNotifIdsRef = useRef<Set<number>>(new Set());
+  const initialNotifLoadedRef = useRef(false);
+
   const navigate = useNavigate();
   const location = useLocation();
+
+  const fetchNotifications = useCallback(async () => {
+    if (!token) {
+      setNotifications([]);
+      setUnreadCount(0);
+      return;
+    }
+    try {
+      const res = await fetch('/api/customer/notifications', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success) {
+        const list = data.notifications || [];
+        setNotifications(list);
+        setUnreadCount(data.unreadCount || 0);
+
+        // Trigger toast automatically when a brand-new unread consultation reply arrives
+        if (initialNotifLoadedRef.current) {
+          for (const n of list) {
+            if (!n.is_read && !seenNotifIdsRef.current.has(n.id)) {
+              seenNotifIdsRef.current.add(n.id);
+              toast.success(n.title, {
+                description: n.message,
+                action: n.link
+                  ? {
+                      label: 'Lihat',
+                      onClick: () => navigate(n.link),
+                    }
+                  : undefined,
+              });
+            }
+          }
+        } else {
+          list.forEach((n: any) => seenNotifIdsRef.current.add(n.id));
+          initialNotifLoadedRef.current = true;
+        }
+      }
+    } catch {
+      // Silent fallback on background polling
+    }
+  }, [token, navigate]);
+
+  useEffect(() => {
+    initialNotifLoadedRef.current = false;
+    seenNotifIdsRef.current = new Set();
+    fetchNotifications();
+  }, [token, fetchNotifications]);
+
+  // Poll notifications every 15 seconds while logged in
+  useEffect(() => {
+    if (!token) return;
+    const interval = setInterval(fetchNotifications, 15000);
+    return () => clearInterval(interval);
+  }, [token, fetchNotifications]);
+
+  // Refresh notifications when navigating between pages
+  useEffect(() => {
+    if (token) fetchNotifications();
+  }, [location.pathname, token, fetchNotifications]);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -24,16 +105,28 @@ export const Navbar: React.FC = () => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Close dropdown on outside click
+  // Close dropdowns on outside click or Escape
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
         setProfileDropdownOpen(false);
       }
+      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setProfileDropdownOpen(false);
+        setNotifOpen(false);
+        setMobileMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
     };
   }, []);
@@ -41,6 +134,7 @@ export const Navbar: React.FC = () => {
   // Close dropdown and drawer when route changes
   useEffect(() => {
     setProfileDropdownOpen(false);
+    setNotifOpen(false);
     setMobileMenuOpen(false);
   }, [location.pathname]);
 
@@ -66,9 +160,41 @@ export const Navbar: React.FC = () => {
     }
   };
 
+  const handleClickNotification = async (notif: any) => {
+    if (!notif.is_read && token) {
+      try {
+        await fetch(`/api/customer/notifications/${notif.id}/read`, {
+          method: 'PUT',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        setNotifications((prev) =>
+          prev.map((n) => (n.id === notif.id ? { ...n, is_read: 1 } : n))
+        );
+        setUnreadCount((prev) => Math.max(0, prev - 1));
+      } catch {}
+    }
+    setNotifOpen(false);
+    if (notif.link) {
+      navigate(notif.link);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    if (!token) return;
+    try {
+      await fetch('/api/customer/notifications/read-all', {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
+      setUnreadCount(0);
+    } catch {}
+  };
+
   const navLinks = [
     { label: 'Beranda', path: '/' },
     { label: 'Katalog Produk', path: '/produk' },
+    { label: 'Konsultasi Kulit', path: '/konsultasi' },
     { label: 'Tentang Kami', path: '/tentang' },
     { label: 'Kontak', path: '/kontak' },
   ];
@@ -82,7 +208,7 @@ export const Navbar: React.FC = () => {
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-20">
           {/* Logo Brand */}
-          <Link to="/" className="flex items-center gap-3 select-none group">
+          <Link to="/" className="flex items-center gap-3 select-none group shrink-0">
             <img
               src="/logo.png"
               alt="Logo ZGlowra"
@@ -99,14 +225,14 @@ export const Navbar: React.FC = () => {
           </Link>
 
           {/* Desktop Nav Links */}
-          <nav className="hidden md:flex items-center gap-8">
+          <nav className="hidden md:flex items-center gap-6 lg:gap-7">
             {navLinks.map((link) => {
               const isActive = location.pathname === link.path;
               return (
                 <Link
                   key={link.path}
                   to={link.path}
-                  className={`text-sm font-semibold transition-colors duration-150 ${
+                  className={`text-sm font-semibold transition-colors duration-150 whitespace-nowrap ${
                     isActive
                       ? 'text-brand-text font-bold'
                       : 'text-brand-text-body hover:text-brand-text'
@@ -121,7 +247,7 @@ export const Navbar: React.FC = () => {
           {/* Search Box Desktop */}
           <form
             onSubmit={handleSearchSubmit}
-            className="hidden lg:flex items-center relative w-64"
+            className="hidden xl:flex items-center relative w-56"
           >
             <input
               type="text"
@@ -132,21 +258,112 @@ export const Navbar: React.FC = () => {
             />
             <button
               type="submit"
-              className="absolute right-3 text-brand-text-body/60 hover:text-brand-text"
+              aria-label="Cari produk"
+              className="absolute right-3 text-brand-text-body/60 hover:text-brand-text cursor-pointer"
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-4 h-4" aria-hidden="true" />
             </button>
           </form>
 
           {/* Action Icons */}
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            {/* Notification Bell (Logged-in users) */}
+            {user && (
+              <div ref={notifRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifOpen((prev) => !prev);
+                    setProfileDropdownOpen(false);
+                  }}
+                  aria-label="Notifikasi saya"
+                  aria-expanded={notifOpen}
+                  data-testid="navbar-notif-button"
+                  className="relative w-10 h-10 rounded-full bg-brand-soft hover:bg-brand-coral-soft flex items-center justify-center text-brand-text-body hover:text-brand-text transition-colors cursor-pointer"
+                  title="Notifikasi"
+                >
+                  <Bell className="w-5 h-5" aria-hidden="true" />
+                  {unreadCount > 0 && (
+                    <span
+                      data-testid="navbar-notif-badge"
+                      className="absolute -top-1 -right-1 bg-brand-text text-white text-[10px] font-bold h-5 min-w-[20px] px-1 rounded-full flex items-center justify-center shadow-button"
+                    >
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
+                  )}
+                </button>
+
+                {notifOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 bg-white rounded-card shadow-card-hover p-4 z-50">
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="font-serif font-bold text-base text-brand-text">
+                        Notifikasi
+                      </span>
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleMarkAllRead}
+                          className="text-[11px] font-bold text-brand-text hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                          Tandai Semua Dibaca
+                        </button>
+                      )}
+                    </div>
+
+                    {notifications.length > 0 ? (
+                      <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                        {notifications.map((n) => (
+                          <button
+                            type="button"
+                            key={n.id}
+                            onClick={() => handleClickNotification(n)}
+                            className={`w-full text-left p-3 rounded-2xl transition-colors cursor-pointer ${
+                              n.is_read
+                                ? 'bg-brand-soft/50 hover:bg-brand-soft'
+                                : 'bg-brand-coral-soft/60 hover:bg-brand-coral-soft'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="text-xs font-bold text-brand-text leading-snug">
+                                {n.title}
+                              </p>
+                              {!n.is_read && (
+                                <span className="w-2 h-2 rounded-full bg-brand-text shrink-0 mt-1" />
+                              )}
+                            </div>
+                            <p className="text-[11px] text-brand-text-body/80 mt-1 leading-relaxed">
+                              {n.message}
+                            </p>
+                            <span className="text-[10px] text-brand-text-body/50 block mt-1">
+                              {new Date(n.created_at).toLocaleString('id-ID', {
+                                day: 'numeric',
+                                month: 'short',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="py-6 text-center text-xs text-brand-text-body/60">
+                        Belum ada notifikasi baru.
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Wishlist */}
             <Link
               to="/akun/wishlist"
               className="w-10 h-10 rounded-full bg-brand-soft hover:bg-brand-coral-soft flex items-center justify-center text-brand-text-body hover:text-brand-text transition-colors"
               title="Wishlist Saya"
+              aria-label="Wishlist Saya"
             >
-              <Heart className="w-5 h-5" />
+              <Heart className="w-5 h-5" aria-hidden="true" />
             </Link>
 
             {/* Cart Icon */}
@@ -154,10 +371,11 @@ export const Navbar: React.FC = () => {
               to="/keranjang"
               className="relative w-10 h-10 rounded-full bg-brand-soft hover:bg-brand-coral-soft flex items-center justify-center text-brand-text-body hover:text-brand-text transition-colors"
               title="Keranjang Belanja"
+              aria-label="Keranjang Belanja"
             >
-              <ShoppingBag className="w-5 h-5" />
+              <ShoppingBag className="w-5 h-5" aria-hidden="true" />
               {cartCount > 0 && (
-                <span className="absolute -top-1 -right-1 bg-brand-text text-white text-[11px] font-bold h-5 min-w-[20px] px-1 rounded-full flex items-center justify-center shadow-button animate-pulse">
+                <span className="absolute -top-1 -right-1 bg-brand-text text-white text-[11px] font-bold h-5 min-w-[20px] px-1 rounded-full flex items-center justify-center shadow-button">
                   {cartCount}
                 </span>
               )}
@@ -229,6 +447,15 @@ export const Navbar: React.FC = () => {
                     )}
 
                     <Link
+                      to="/konsultasi"
+                      onClick={() => setProfileDropdownOpen(false)}
+                      className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-brand-text-body hover:bg-brand-soft hover:text-brand-text rounded-xl"
+                    >
+                      <MessageSquareHeart className="w-4 h-4 text-brand-text" />
+                      Konsultasi Kulit
+                    </Link>
+
+                    <Link
                       to="/akun/pesanan"
                       onClick={() => setProfileDropdownOpen(false)}
                       className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-brand-text-body hover:bg-brand-soft hover:text-brand-text rounded-xl"
@@ -249,11 +476,12 @@ export const Navbar: React.FC = () => {
                     <div className="my-1.5 h-px bg-brand-soft" />
 
                     <button
+                      type="button"
                       onClick={() => {
                         setProfileDropdownOpen(false);
                         logout();
                       }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-danger hover:bg-brand-coral-soft rounded-xl transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-danger hover:bg-brand-coral-soft rounded-xl transition-colors text-left cursor-pointer"
                     >
                       <LogOut className="w-4 h-4" />
                       Keluar (Logout)
@@ -272,8 +500,10 @@ export const Navbar: React.FC = () => {
 
             {/* Mobile Menu Toggle */}
             <button
+              type="button"
+              aria-label="Menu navigasi"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden w-10 h-10 rounded-full bg-brand-soft flex items-center justify-center text-brand-text-body"
+              className="md:hidden w-10 h-10 rounded-full bg-brand-soft flex items-center justify-center text-brand-text-body cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -310,7 +540,7 @@ export const Navbar: React.FC = () => {
               <Link
                 to="/masuk"
                 onClick={() => setMobileMenuOpen(false)}
-                className="mt-2 text-center py-3 bg-brand-text text-white rounded-full text-sm font-semibold shadow-button"
+                className="mt-2 text-center py-3 bg-brand-text text-white rounded-full text-xs font-semibold shadow-button"
               >
                 Masuk / Daftar Akun
               </Link>
@@ -323,4 +553,3 @@ export const Navbar: React.FC = () => {
 };
 
 export default Navbar;
-

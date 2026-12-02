@@ -5,6 +5,7 @@ import { authenticateToken } from '../middlewares/auth.middleware.js';
 import orderService from '../services/order.service.js';
 import paymentService from '../services/payment.service.js';
 import imageService from '../services/image.service.js';
+import consultationService from '../services/consultation.service.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -422,6 +423,91 @@ router.post('/orders/:code/review', async (req, res) => {
   } catch (err) {
     console.error('Review submit error:', err);
     return res.status(500).json({ success: false, message: 'Gagal mengirim ulasan.' });
+  }
+});
+
+// ================= SKIN CONSULTATIONS =================
+router.get('/consultations', async (req, res) => {
+  try {
+    const consultations = await consultationService.getCustomerConsultations(req.user.id);
+    return res.json({ success: true, consultations });
+  } catch (err) {
+    console.error('Get consultations error:', err);
+    return res.status(500).json({ success: false, message: 'Gagal memuat riwayat konsultasi kulit.' });
+  }
+});
+
+router.post('/consultations', upload.single('photo'), async (req, res) => {
+  try {
+    const {
+      skin_type,
+      skin_concerns,
+      skin_condition,
+      allergies,
+      current_routine,
+      goal,
+    } = req.body;
+
+    let photo_path = null;
+    if (req.file) {
+      const variants = await imageService.store(req.file.buffer, 'misc');
+      photo_path = variants.path_medium || variants.path_original;
+    }
+
+    const consultation = await consultationService.createConsultation(req.user.id, {
+      skin_type,
+      skin_concerns,
+      skin_condition,
+      allergies,
+      current_routine,
+      goal,
+      photo_path,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Konsultasi kulit berhasil dikirim! Admin ZGlowra akan segera menjawab dan merekomendasikan produk yang cocok.',
+      consultation,
+    });
+  } catch (err) {
+    console.error('Create consultation error:', err);
+    return res.status(400).json({ success: false, message: err.message || 'Gagal mengirim konsultasi kulit.' });
+  }
+});
+
+// ================= NOTIFICATIONS =================
+router.get('/notifications', async (req, res) => {
+  try {
+    const [notifications] = await pool.query(
+      'SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 25',
+      [req.user.id]
+    );
+    const unreadCount = notifications.filter((n) => !n.is_read).length;
+    return res.json({ success: true, notifications, unreadCount });
+  } catch (err) {
+    console.error('Get notifications error:', err);
+    return res.status(500).json({ success: false, message: 'Gagal memuat notifikasi.' });
+  }
+});
+
+router.put('/notifications/read-all', async (req, res) => {
+  try {
+    await pool.query('UPDATE notifications SET is_read = 1 WHERE user_id = ?', [req.user.id]);
+    return res.json({ success: true, message: 'Semua notifikasi ditandai sudah dibaca.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Gagal memperbarui notifikasi.' });
+  }
+});
+
+router.put('/notifications/:id/read', async (req, res) => {
+  try {
+    await pool.query('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?', [
+      req.params.id,
+      req.user.id,
+    ]);
+    return res.json({ success: true, message: 'Notifikasi ditandai sudah dibaca.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Gagal memperbarui notifikasi.' });
   }
 });
 

@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Package, Grid, ShoppingBag, CheckCircle, Truck,
   BarChart3, Users, Factory, Ticket, MessageSquare, Settings, LogOut,
-  ExternalLink, Menu, X
+  ExternalLink, Menu, X, MessageSquareHeart
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Toaster } from 'sonner';
@@ -24,6 +24,7 @@ export const AdminLayout: React.FC = () => {
     { label: 'Kategori', path: '/admin/kategori', icon: <Grid className="w-4 h-4" /> },
     { label: 'Pesanan Pelanggan', path: '/admin/pesanan', icon: <ShoppingBag className="w-4 h-4" /> },
     { label: 'Verifikasi Pembayaran', path: '/admin/verifikasi', icon: <CheckCircle className="w-4 h-4" /> },
+    { label: 'Konsultasi Kulit', path: '/admin/konsultasi', icon: <MessageSquareHeart className="w-4 h-4" /> },
     { label: 'Pembelian Stok (PO)', path: '/admin/pembelian', icon: <Truck className="w-4 h-4" /> },
     { label: 'Laporan Penjualan', path: '/admin/laporan-penjualan', icon: <BarChart3 className="w-4 h-4" /> },
     { label: 'Laporan Pembelian', path: '/admin/laporan-pembelian', icon: <BarChart3 className="w-4 h-4" /> },

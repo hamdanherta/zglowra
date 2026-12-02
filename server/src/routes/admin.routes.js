@@ -6,6 +6,7 @@ import imageService from '../services/image.service.js';
 import paymentService from '../services/payment.service.js';
 import supplierService from '../services/supplier.service.js';
 import reportService from '../services/report.service.js';
+import consultationService from '../services/consultation.service.js';
 import bcrypt from 'bcryptjs';
 
 const upload = multer({
@@ -89,6 +90,9 @@ router.get('/dashboard', async (req, res) => {
       LIMIT 5
     `);
 
+    // 10. Skin consultation summary
+    const consultationSummary = await consultationService.getDashboardSummary();
+
     return res.json({
       success: true,
       stats: {
@@ -99,11 +103,13 @@ router.get('/dashboard', async (req, res) => {
         newOrdersCount: newOrders[0]?.count || 0,
         pendingPaymentsCount: pendingPayments[0]?.count || 0,
         totalCustomers: customerCount[0]?.count || 0,
+        pendingConsultationsCount: consultationSummary.pendingConsultationsCount || 0,
       },
       lowStock,
       chartData,
       topProducts,
       recentOrders,
+      recentConsultations: consultationSummary.recentConsultations || [],
     });
   } catch (err) {
     console.error('Admin dashboard error:', err);
@@ -806,6 +812,46 @@ router.put('/reviews/:id/toggle', async (req, res) => {
     return res.json({ success: true, message: 'Visibilitas ulasan berhasil diubah.' });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Gagal mengubah visibilitas ulasan.' });
+  }
+});
+
+// ================= SKIN CONSULTATIONS =================
+router.get('/consultations', async (req, res) => {
+  try {
+    const { status = 'all', search = '' } = req.query;
+    const consultations = await consultationService.getAdminConsultations({ status, search });
+    return res.json({ success: true, consultations });
+  } catch (err) {
+    console.error('Admin get consultations error:', err);
+    return res.status(500).json({ success: false, message: 'Gagal memuat data konsultasi kulit.' });
+  }
+});
+
+router.post('/consultations/:id/reply', async (req, res) => {
+  try {
+    const { admin_reply, recommended_product_ids = [] } = req.body;
+    const updated = await consultationService.replyConsultation(req.params.id, req.user.id, {
+      admin_reply,
+      recommended_product_ids,
+    });
+    return res.json({
+      success: true,
+      message: 'Jawaban dan rekomendasi produk berhasil dikirim! Notifikasi otomatis terkirim ke pelanggan.',
+      consultation: updated,
+    });
+  } catch (err) {
+    console.error('Admin reply consultation error:', err);
+    return res.status(400).json({ success: false, message: err.message || 'Gagal mengirim jawaban konsultasi.' });
+  }
+});
+
+router.delete('/consultations/:id', async (req, res) => {
+  try {
+    await consultationService.ensureTable();
+    await pool.query('DELETE FROM skin_consultations WHERE id = ?', [req.params.id]);
+    return res.json({ success: true, message: 'Konsultasi berhasil dihapus.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Gagal menghapus konsultasi.' });
   }
 });
 

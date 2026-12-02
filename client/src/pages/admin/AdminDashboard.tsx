@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   TrendingUp, ShoppingBag, Clock, AlertTriangle, Users, DollarSign,
-  ArrowRight, CheckCircle, Package
+  ArrowRight, CheckCircle, Package, MessageSquareHeart
 } from 'lucide-react';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid
@@ -36,7 +36,7 @@ export const AdminDashboard: React.FC = () => {
     );
   }
 
-  const { stats, lowStock, chartData, topProducts, recentOrders } = data;
+  const { stats, lowStock, chartData, topProducts, recentOrders, recentConsultations } = data;
 
   const statCards = [
     {
@@ -73,6 +73,14 @@ export const AdminDashboard: React.FC = () => {
       desc: 'Perlu restock supplier',
       icon: <AlertTriangle className="w-5 h-5 text-danger" />,
       bg: 'bg-[#FCE8E6]',
+    },
+    {
+      title: 'Konsultasi Kulit',
+      value: `${stats.pendingConsultationsCount || 0} Menunggu`,
+      desc: 'Butuh jawaban & rekomendasi',
+      icon: <MessageSquareHeart className="w-5 h-5 text-brand-text" />,
+      bg: 'bg-brand-coral-soft',
+      link: '/admin/konsultasi',
     },
     {
       title: 'Total Pelanggan',
@@ -236,6 +244,68 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </Card>
       </div>
+
+      {/* RECENT SKIN CONSULTATIONS */}
+      <Card className="p-6">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h3 className="font-serif text-lg font-bold text-brand-text flex items-center gap-2">
+              <MessageSquareHeart className="w-5 h-5 text-brand-text" aria-hidden="true" />
+              Konsultasi Kulit Terbaru
+            </h3>
+            <p className="text-xs text-brand-text-body/60 mt-0.5">
+              Keluhan kulit pelanggan yang membutuhkan jawaban dan rekomendasi produk
+            </p>
+          </div>
+          <Link to="/admin/konsultasi">
+            <Button size="sm" variant="secondary">
+              Kelola Konsultasi
+            </Button>
+          </Link>
+        </div>
+
+        {recentConsultations && recentConsultations.length > 0 ? (
+          <div className="space-y-3">
+            {recentConsultations.map((c: any) => (
+              <div
+                key={c.id}
+                className="p-4 bg-brand-soft rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-xs text-brand-text">{c.customer_name}</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-white text-brand-text text-[10px] font-bold">
+                      Kulit {c.skin_type}
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        c.status === 'answered'
+                          ? 'bg-[#E6F4EA] text-[#137333]'
+                          : 'bg-[#FEF7E0] text-[#B06000]'
+                      }`}
+                    >
+                      {c.status === 'answered' ? 'Sudah Dijawab' : 'Menunggu Jawaban'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-brand-text-body/80 line-clamp-1 mt-1">
+                    {c.skin_condition}
+                  </p>
+                </div>
+                <Link
+                  to="/admin/konsultasi"
+                  className="px-3.5 py-2 bg-brand-coral-soft text-brand-text text-xs font-bold rounded-full hover:bg-brand-text hover:text-white transition-colors shrink-0 text-center"
+                >
+                  {c.status === 'answered' ? 'Lihat Jawaban' : 'Jawab Sekarang'}
+                </Link>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="p-6 bg-brand-soft rounded-2xl text-center text-xs text-brand-text-body/70">
+            Belum ada konsultasi kulit masuk dari pelanggan.
+          </div>
+        )}
+      </Card>
 
       {/* RECENT ORDERS TABLE (MOBILE STACKED CARDS) */}
       <Card className="p-6">
