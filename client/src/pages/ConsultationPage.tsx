@@ -20,19 +20,18 @@ import { toast } from 'sonner';
 
 const SKIN_TYPES = [
   { value: 'Normal', desc: 'Seimbang, tidak terlalu kering atau berminyak' },
-  { value: 'Kering', desc: 'Terasa tertarik, bersisik, butuh hidrasi ekstra' },
+  { value: 'Kering', desc: 'Membutuhkan hidrasi dan kelembapan ekstra' },
   { value: 'Berminyak', desc: 'Cepat berkilap, rentan pori tersumbat' },
   { value: 'Kombinasi', desc: 'Sebagian area kering, sebagian berminyak' },
-  { value: 'Sensitif', desc: 'Mudah kemerahan, perih, atau iritasi' },
+  { value: 'Sensitif', desc: 'Rentan perih atau iritasi terhadap bahan tertentu' },
 ];
 
 const SKIN_CONCERN_OPTIONS = [
   'Kulit Kusam',
   'Warna Kulit Belang',
-  'Kering & Bersisik',
-  'Bekas Luka / Noda Gelap',
-  'Tekstur Kasar',
-  'Sensitif / Mudah Merah',
+  'Kulit Kering',
+  'Bekas Luka',
+  'Kulit Sensitif',
   'Kurang Elastis',
 ];
 
@@ -322,7 +321,7 @@ export const ConsultationPage: React.FC = () => {
 
                 {/* 4. Target Hasil */}
                 <Input
-                  label="4. Target / Hasil yang Diinginkan (Opsional)"
+                  label="4. Target / Hasil yang Diinginkan"
                   placeholder="Contoh: Kulit lebih cerah merata dan lembap seharian"
                   value={goal}
                   onChange={(e) => setGoal(e.target.value)}
@@ -331,23 +330,23 @@ export const ConsultationPage: React.FC = () => {
                 {/* 5. Alergi & Rutinitas */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <Input
-                    label="Riwayat Alergi (Opsional)"
+                    label="Riwayat Alergi"
                     placeholder="Contoh: Sensitif parfum kuat"
                     value={allergies}
                     onChange={(e) => setAllergies(e.target.value)}
                   />
                   <Input
-                    label="Produk Dipakai Saat Ini (Opsional)"
+                    label="Produk Dipakai Saat Ini"
                     placeholder="Contoh: Sabun cair biasa"
                     value={currentRoutine}
                     onChange={(e) => setCurrentRoutine(e.target.value)}
                   />
                 </div>
 
-                {/* 6. Foto Kondisi Kulit (Opsional) */}
+                {/* 6. Foto Kondisi Kulit */}
                 <div>
                   <span className="block text-xs font-bold uppercase tracking-wider text-brand-text-body mb-2">
-                    Foto Kondisi Kulit (Opsional)
+                    Foto Kondisi Kulit
                   </span>
                   {photoPreview ? (
                     <div className="p-3 bg-brand-soft rounded-2xl flex items-center gap-3">
