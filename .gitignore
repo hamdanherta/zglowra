@@ -22,3 +22,11 @@ Thumbs.db
 # Local cache
 .vite/
 client/.vite/
+
+# Environment variables (keep *.env.example tracked)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
