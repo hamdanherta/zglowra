@@ -19,6 +19,10 @@ export const AdminReports: React.FC<{ type?: 'sales' | 'purchases' }> = ({ type 
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
+  useEffect(() => {
+    setReportType(type);
+  }, [type]);
+
   const fetchReport = async () => {
     try {
       setLoading(true);

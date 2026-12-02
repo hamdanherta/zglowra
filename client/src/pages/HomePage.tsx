@@ -103,13 +103,17 @@ export const HomePage: React.FC = () => {
 
             {/* Right Hero Visual Art */}
             <div className="lg:col-span-5 relative flex justify-center">
-              <div className="relative w-full max-w-md aspect-[4/5] rounded-[36px] bg-gradient-to-tr from-brand-coral-soft to-white shadow-card-hover overflow-hidden flex items-center justify-center p-8">
+              <div className="relative w-full max-w-md aspect-[4/5] rounded-[36px] bg-gradient-to-tr from-brand-coral-soft to-white shadow-card-hover overflow-hidden flex items-center justify-center p-3">
                 <img
-                  src="/uploads/banners/banner1.webp"
-                  alt="Zfree Glow Body Care"
+                  src="/hero-welcome.webp"
+                  alt="Koleksi Perawatan Kulit Zfree Glow"
+                  width={768}
+                  height={1024}
+                  loading="eager"
+                  decoding="async"
+                  {...({ fetchpriority: 'high' } as Record<string, string>)}
                   className="w-full h-full object-cover rounded-[28px]"
                   onError={(e) => {
-                    // Fallback to logo if banner not yet generated
                     e.currentTarget.src = '/logo.png';
                   }}
                 />

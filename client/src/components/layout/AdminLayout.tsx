@@ -27,7 +27,6 @@ export const AdminLayout: React.FC = () => {
     { label: 'Konsultasi Kulit', path: '/admin/konsultasi', icon: <MessageSquareHeart className="w-4 h-4" /> },
     { label: 'Pembelian Stok (PO)', path: '/admin/pembelian', icon: <Truck className="w-4 h-4" /> },
     { label: 'Laporan Penjualan', path: '/admin/laporan-penjualan', icon: <BarChart3 className="w-4 h-4" /> },
-    { label: 'Laporan Pembelian', path: '/admin/laporan-pembelian', icon: <BarChart3 className="w-4 h-4" /> },
     { label: 'Data Pelanggan', path: '/admin/pelanggan', icon: <Users className="w-4 h-4" /> },
     { label: 'Data Supplier', path: '/admin/supplier', icon: <Factory className="w-4 h-4" /> },
     { label: 'Voucher & Promo', path: '/admin/voucher', icon: <Ticket className="w-4 h-4" /> },
