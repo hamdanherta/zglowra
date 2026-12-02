@@ -301,19 +301,19 @@ export const OrderDetailPage: React.FC = () => {
       </div>
 
       {/* PAYMENT PROOF STATUS */}
-      {order.payment && (
+      {order.payment ? (
         <Card className="p-6 mb-8">
           <h3 className="font-serif font-bold text-brand-text text-base mb-4">
-            Bukti Transfer yang Diunggah
+            Bukti Pembayaran yang Diunggah
           </h3>
           <div className="flex flex-col sm:flex-row items-center gap-6">
             <img
               src={order.payment.proof_path}
-              alt="Bukti Transfer"
+              alt="Bukti Pembayaran"
               className="max-h-48 rounded-2xl object-contain bg-brand-soft p-2 shadow-sm"
             />
             <div className="space-y-2 text-xs text-brand-text-body">
-              <p>Bank Tujuan: <strong>{order.payment.bank}</strong></p>
+              <p>Metode Pembayaran: <strong className="text-brand-text">{order.payment.bank}</strong></p>
               <p>Nominal Bukti: <strong>Rp {parseFloat(order.payment.amount).toLocaleString('id-ID')}</strong></p>
               <p>Status Verifikasi: <strong className="uppercase text-brand-text font-bold">{order.payment.status}</strong></p>
               {order.payment.rejected_reason && (
@@ -321,10 +321,29 @@ export const OrderDetailPage: React.FC = () => {
                   Alasan Penolakan: {order.payment.rejected_reason}
                 </div>
               )}
+              {order.status === 'Pembayaran Ditolak' && (
+                <div className="pt-2">
+                  <Link to={`/pesanan/${order.code}/pembayaran`}>
+                    <Button size="sm">Unggah Ulang Bukti Pembayaran</Button>
+                  </Link>
+                </div>
+              )}
             </div>
           </div>
         </Card>
-      )}
+      ) : order.status === 'Menunggu Pembayaran' ? (
+        <Card className="p-6 mb-8 flex flex-col sm:flex-row items-center justify-between gap-4 bg-brand-soft">
+          <div className="text-xs text-brand-text-body">
+            <p className="font-bold text-brand-text text-sm">Pembayaran Belum Diunggah</p>
+            <p className="mt-0.5">
+              Segera selesaikan pembayaran melalui <strong>{order.payment_method}</strong> dan unggah bukti agar pesanan dapat diproses.
+            </p>
+          </div>
+          <Link to={`/pesanan/${order.code}/pembayaran`} className="shrink-0">
+            <Button size="sm">Bayar Sekarang</Button>
+          </Link>
+        </Card>
+      ) : null}
 
       {/* STATUS ACTIVITY LOG */}
       <Card className="p-6">

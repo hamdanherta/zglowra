@@ -100,9 +100,11 @@ class OrderService {
       const shipCost = parseFloat(shippingCost || 0);
       const total = subtotal - discount + shipCost;
       const orderCode = this.generateOrderCode();
+      const resolvedPaymentMethod = paymentMethod || 'Transfer Bank';
+      const isQris = String(resolvedPaymentMethod).toUpperCase().includes('QRIS');
 
-      // Expired in 24 hours
-      const expiredAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      // Expired in 15 minutes for QRIS, 24 hours for Bank Transfer
+      const expiredAt = new Date(Date.now() + (isQris ? 15 * 60 * 1000 : 24 * 60 * 60 * 1000));
 
       const [orderRes] = await connection.query(`
         INSERT INTO orders (
@@ -119,7 +121,7 @@ class OrderService {
         discount,
         total,
         voucherId,
-        paymentMethod || 'Transfer Bank',
+        resolvedPaymentMethod,
         note || null,
         expiredAt
       ]);
@@ -146,10 +148,13 @@ class OrderService {
       }
 
       // Log initial order status
+      const initialLogNote = isQris
+        ? 'Pesanan dibuat dengan metode QRIS. Silakan selesaikan pembayaran dalam 15 menit.'
+        : 'Pesanan dibuat. Silakan lakukan pembayaran dalam 24 jam.';
       await connection.query(`
         INSERT INTO order_status_logs (order_id, status, note, user_id)
-        VALUES (?, 'Menunggu Pembayaran', 'Pesanan dibuat. Silakan lakukan pembayaran dalam 24 jam.', ?)
-      `, [orderId, userId]);
+        VALUES (?, 'Menunggu Pembayaran', ?, ?)
+      `, [orderId, initialLogNote, userId]);
 
       await connection.commit();
 
@@ -160,6 +165,7 @@ class OrderService {
         discount,
         shipping_cost: shipCost,
         total,
+        payment_method: resolvedPaymentMethod,
         expired_at: expiredAt,
       };
     } catch (err) {
@@ -254,7 +260,7 @@ class OrderService {
 
     for (const ord of expired) {
       try {
-        await this.cancelOrder(ord.id, 'Dibatalkan otomatis oleh sistem karena melewati batas waktu pembayaran 24 jam.');
+        await this.cancelOrder(ord.id, 'Dibatalkan otomatis oleh sistem karena melewati batas waktu pembayaran.');
         console.log(`[Auto-Expire] Order ${ord.code} cancelled.`);
       } catch (err) {
         console.error(`Error auto-cancelling order ${ord.code}:`, err.message);

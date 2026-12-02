@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Eye, Search, Truck, CheckCircle, XCircle } from 'lucide-react';
+import { Eye, Search, Truck, CheckCircle, XCircle, QrCode, CreditCard } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -146,6 +146,7 @@ export const AdminOrders: React.FC = () => {
                 <th className="p-3.5 rounded-l-2xl">Kode Pesanan</th>
                 <th className="p-3.5">Pelanggan</th>
                 <th className="p-3.5">Tanggal</th>
+                <th className="p-3.5">Pembayaran</th>
                 <th className="p-3.5">Kurir</th>
                 <th className="p-3.5">Total Tagihan</th>
                 <th className="p-3.5">Status</th>
@@ -153,53 +154,78 @@ export const AdminOrders: React.FC = () => {
               </tr>
             </thead>
             <tbody className="">
-              {orders.map((ord, i) => (
-                <tr key={ord.id} className={i % 2 === 0 ? 'bg-white' : 'bg-brand-soft/40'}>
-                  <td className="p-3.5 font-mono font-bold text-brand-text">{ord.code}</td>
-                  <td className="p-3.5 font-semibold text-brand-text-body">
-                    {ord.customer_name}
-                    <span className="block text-[10px] text-brand-text-body/60 font-normal">{ord.customer_email}</span>
-                  </td>
-                  <td className="p-3.5 text-brand-text-body/70">
-                    {new Date(ord.created_at).toLocaleDateString('id-ID')}
-                  </td>
-                  <td className="p-3.5 font-medium">{ord.courier}</td>
-                  <td className="p-3.5 font-serif font-bold text-brand-text">
-                    Rp {parseFloat(ord.total).toLocaleString('id-ID')}
-                  </td>
-                  <td className="p-3.5">
-                    <StatusBadge status={ord.status} />
-                  </td>
-                  <td className="p-3.5 text-right">
-                    <Button size="sm" variant="secondary" onClick={() => handleOpenDetail(ord.id)} icon={<Eye className="w-3.5 h-3.5" />}>
-                      Kelola
-                    </Button>
-                  </td>
-                </tr>
-              ))}
+              {orders.map((ord, i) => {
+                const payLabel = ord.payment_bank || ord.payment_method || 'Transfer Bank';
+                const isQris = String(payLabel).toUpperCase().includes('QRIS');
+                return (
+                  <tr key={ord.id} className={i % 2 === 0 ? 'bg-white' : 'bg-brand-soft/40'}>
+                    <td className="p-3.5 font-mono font-bold text-brand-text">{ord.code}</td>
+                    <td className="p-3.5 font-semibold text-brand-text-body">
+                      {ord.customer_name}
+                      <span className="block text-[10px] text-brand-text-body/60 font-normal">{ord.customer_email}</span>
+                    </td>
+                    <td className="p-3.5 text-brand-text-body/70">
+                      {new Date(ord.created_at).toLocaleDateString('id-ID')}
+                    </td>
+                    <td className="p-3.5">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold ${
+                          isQris ? 'bg-brand-coral-soft text-brand-text' : 'bg-brand-soft text-brand-text-body'
+                        }`}
+                      >
+                        {isQris ? <QrCode className="w-3 h-3" aria-hidden="true" /> : <CreditCard className="w-3 h-3" aria-hidden="true" />}
+                        {payLabel}
+                      </span>
+                      {ord.payment_status && (
+                        <span className="block text-[10px] text-brand-text-body/60 mt-0.5 uppercase font-semibold">
+                          Bukti: {ord.payment_status}
+                        </span>
+                      )}
+                    </td>
+                    <td className="p-3.5 font-medium">{ord.courier}</td>
+                    <td className="p-3.5 font-serif font-bold text-brand-text">
+                      Rp {parseFloat(ord.total).toLocaleString('id-ID')}
+                    </td>
+                    <td className="p-3.5">
+                      <StatusBadge status={ord.status} />
+                    </td>
+                    <td className="p-3.5 text-right">
+                      <Button size="sm" variant="secondary" onClick={() => handleOpenDetail(ord.id)} icon={<Eye className="w-3.5 h-3.5" />}>
+                        Kelola
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
 
         {/* Mobile View */}
         <div className="md:hidden space-y-3">
-          {orders.map((ord) => (
-            <div key={ord.id} className="p-4 bg-brand-soft rounded-2xl flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="font-mono font-bold text-xs text-brand-text">{ord.code}</span>
-                <StatusBadge status={ord.status} />
+          {orders.map((ord) => {
+            const payLabel = ord.payment_bank || ord.payment_method || 'Transfer Bank';
+            return (
+              <div key={ord.id} className="p-4 bg-brand-soft rounded-2xl flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono font-bold text-xs text-brand-text">{ord.code}</span>
+                  <StatusBadge status={ord.status} />
+                </div>
+                <p className="text-xs font-semibold text-brand-text-body">{ord.customer_name}</p>
+                <p className="text-[11px] text-brand-text-body/70">
+                  Metode: <strong className="text-brand-text">{payLabel}</strong>
+                </p>
+                <div className="flex items-center justify-between pt-2">
+                  <span className="font-serif font-bold text-sm text-brand-text">
+                    Rp {parseFloat(ord.total).toLocaleString('id-ID')}
+                  </span>
+                  <Button size="sm" variant="secondary" onClick={() => handleOpenDetail(ord.id)}>
+                    Kelola
+                  </Button>
+                </div>
               </div>
-              <p className="text-xs font-semibold text-brand-text-body">{ord.customer_name}</p>
-              <div className="flex items-center justify-between pt-2 ">
-                <span className="font-serif font-bold text-sm text-brand-text">
-                  Rp {parseFloat(ord.total).toLocaleString('id-ID')}
-                </span>
-                <Button size="sm" variant="secondary" onClick={() => handleOpenDetail(ord.id)}>
-                  Kelola
-                </Button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </Card>
 
@@ -264,6 +290,61 @@ export const AdminOrders: React.FC = () => {
                   </div>
                 ))}
               </div>
+            </div>
+
+            {/* Payment Info & Proof */}
+            <div className="p-4 bg-brand-soft/80 rounded-2xl space-y-3 text-xs text-brand-text-body">
+              <div className="flex items-center justify-between">
+                <h4 className="font-bold uppercase tracking-wider text-brand-text">
+                  Informasi Pembayaran
+                </h4>
+                <span className="font-bold text-brand-text">
+                  {selectedOrder.payment?.bank || selectedOrder.payment_method}
+                </span>
+              </div>
+              {selectedOrder.payment ? (
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                  <a
+                    href={selectedOrder.payment.proof_path}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="shrink-0 block"
+                  >
+                    <img
+                      src={selectedOrder.payment.proof_path}
+                      alt="Bukti Pembayaran Pelanggan"
+                      className="w-24 h-24 rounded-xl object-cover bg-white shadow-sm hover:opacity-90 transition-opacity"
+                    />
+                  </a>
+                  <div className="space-y-1 flex-1">
+                    <p>
+                      Nominal Bukti:{' '}
+                      <strong className="text-brand-text">
+                        Rp {parseFloat(selectedOrder.payment.amount).toLocaleString('id-ID')}
+                      </strong>
+                    </p>
+                    <p>
+                      Status Verifikasi:{' '}
+                      <strong className="uppercase text-brand-text">{selectedOrder.payment.status}</strong>
+                    </p>
+                    <p className="text-[11px] text-brand-text-body/70">
+                      Diunggah: {new Date(selectedOrder.payment.created_at).toLocaleString('id-ID')}
+                    </p>
+                    <a
+                      href={selectedOrder.payment.proof_path}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-block text-brand-text font-bold hover:underline mt-1"
+                    >
+                      Buka Gambar Bukti Ukuran Penuh &rarr;
+                    </a>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-brand-text-body/70">
+                  Pelanggan belum mengunggah bukti pembayaran.
+                </p>
+              )}
             </div>
 
             {/* Address */}

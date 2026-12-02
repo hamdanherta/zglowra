@@ -82,7 +82,7 @@ router.get('/dashboard', async (req, res) => {
 
     // 9. Recent orders
     const [recentOrders] = await pool.query(`
-      SELECT o.id, o.code, o.total, o.status, o.created_at, u.name as customer_name
+      SELECT o.id, o.code, o.total, o.status, o.payment_method, o.created_at, u.name as customer_name
       FROM orders o
       JOIN users u ON o.user_id = u.id
       ORDER BY o.created_at DESC
@@ -317,9 +317,11 @@ router.get('/orders', async (req, res) => {
   try {
     const { status, search = '' } = req.query;
     let sql = `
-      SELECT o.*, u.name as customer_name, u.email as customer_email, u.phone as customer_phone
+      SELECT o.*, u.name as customer_name, u.email as customer_email, u.phone as customer_phone,
+             p.bank as payment_bank, p.status as payment_status, p.proof_path as payment_proof_path, p.amount as payment_amount
       FROM orders o
       JOIN users u ON o.user_id = u.id
+      LEFT JOIN payments p ON o.id = p.order_id
       WHERE 1=1
     `;
     const params = [];
@@ -329,9 +331,9 @@ router.get('/orders', async (req, res) => {
       params.push(status);
     }
     if (search.trim()) {
-      sql += ' AND (o.code LIKE ? OR u.name LIKE ? OR u.email LIKE ?)';
+      sql += ' AND (o.code LIKE ? OR u.name LIKE ? OR u.email LIKE ? OR o.payment_method LIKE ?)';
       const s = `%${search.trim()}%`;
-      params.push(s, s, s);
+      params.push(s, s, s, s);
     }
 
     sql += ' ORDER BY o.created_at DESC';
@@ -419,10 +421,43 @@ router.put('/orders/:id/status', async (req, res) => {
 });
 
 // ================= PAYMENT VERIFICATION =================
+router.get('/payments', async (req, res) => {
+  try {
+    const { status, method } = req.query;
+    let sql = `
+      SELECT p.*, o.code as order_code, o.total as order_total, o.payment_method,
+             o.status as order_status, u.name as customer_name, u.email as customer_email
+      FROM payments p
+      JOIN orders o ON p.order_id = o.id
+      JOIN users u ON o.user_id = u.id
+      WHERE 1=1
+    `;
+    const params = [];
+
+    if (status && status !== 'all') {
+      sql += ' AND p.status = ?';
+      params.push(status);
+    }
+    if (method === 'QRIS') {
+      sql += ' AND (UPPER(p.bank) LIKE "%QRIS%" OR UPPER(o.payment_method) LIKE "%QRIS%")';
+    } else if (method === 'Transfer') {
+      sql += ' AND UPPER(p.bank) NOT LIKE "%QRIS%" AND UPPER(o.payment_method) NOT LIKE "%QRIS%"';
+    }
+
+    sql += ' ORDER BY p.created_at DESC';
+
+    const [payments] = await pool.query(sql, params);
+    return res.json({ success: true, payments });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Gagal memuat data pembayaran.' });
+  }
+});
+
 router.get('/payments/pending', async (req, res) => {
   try {
     const [payments] = await pool.query(`
-      SELECT p.*, o.code as order_code, o.total as order_total, u.name as customer_name, u.email as customer_email
+      SELECT p.*, o.code as order_code, o.total as order_total, o.payment_method,
+             o.status as order_status, u.name as customer_name, u.email as customer_email
       FROM payments p
       JOIN orders o ON p.order_id = o.id
       JOIN users u ON o.user_id = u.id

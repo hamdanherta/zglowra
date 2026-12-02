@@ -9,7 +9,7 @@ class ReportService {
   async getSalesReport({ startDate, endDate, status }) {
     let sql = `
       SELECT o.id, o.code, o.total, o.subtotal, o.shipping_cost, o.discount,
-             o.status, o.created_at, o.paid_at, u.name as customer_name, u.email as customer_email
+             o.status, o.payment_method, o.created_at, o.paid_at, u.name as customer_name, u.email as customer_email
       FROM orders o
       JOIN users u ON o.user_id = u.id
       WHERE 1=1

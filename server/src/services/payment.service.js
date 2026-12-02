@@ -33,29 +33,41 @@ class PaymentService {
         [orderId]
       );
 
+      const resolvedBank = String(bank || 'BCA').trim();
+      const isQris = resolvedBank.toUpperCase().includes('QRIS');
+      const normalizedPaymentMethod = isQris
+        ? 'QRIS'
+        : resolvedBank.startsWith('Transfer Bank')
+          ? resolvedBank
+          : `Transfer Bank ${resolvedBank}`;
+
       if (existingPay.length > 0) {
         await connection.query(`
           UPDATE payments
           SET bank = ?, amount = ?, proof_path = ?, status = 'pending', rejected_reason = NULL, updated_at = NOW()
           WHERE order_id = ?
-        `, [bank, amount || order.total, proofPath, orderId]);
+        `, [resolvedBank, amount || order.total, proofPath, orderId]);
       } else {
         await connection.query(`
           INSERT INTO payments (order_id, bank, amount, proof_path, status)
           VALUES (?, ?, ?, ?, 'pending')
-        `, [orderId, bank, amount || order.total, proofPath]);
+        `, [orderId, resolvedBank, amount || order.total, proofPath]);
       }
 
-      // Update order status to Menunggu Verifikasi
+      // Update order status to Menunggu Verifikasi & sync payment_method
       await connection.query(
-        'UPDATE orders SET status = "Menunggu Verifikasi" WHERE id = ?',
-        [orderId]
+        'UPDATE orders SET status = "Menunggu Verifikasi", payment_method = ? WHERE id = ?',
+        [normalizedPaymentMethod, orderId]
       );
+
+      const logNote = isQris
+        ? `Pelanggan telah mengunggah bukti pembayaran via ${resolvedBank}.`
+        : `Pelanggan telah mengunggah bukti pembayaran transfer bank (${resolvedBank}).`;
 
       await connection.query(`
         INSERT INTO order_status_logs (order_id, status, note, user_id)
-        VALUES (?, 'Menunggu Verifikasi', 'Pelanggan telah mengunggah bukti pembayaran transfer bank.', ?)
-      `, [orderId, userId]);
+        VALUES (?, 'Menunggu Verifikasi', ?, ?)
+      `, [orderId, logNote, userId]);
 
       await connection.commit();
       return true;
