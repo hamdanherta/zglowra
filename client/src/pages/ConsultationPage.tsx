@@ -165,10 +165,10 @@ export const ConsultationPage: React.FC = () => {
     }
   };
 
-  const handleAddRecommendedProduct = async (productId: number) => {
+  const handleAddRecommendedProduct = async (product: any) => {
     try {
-      setAddingProdId(productId);
-      await addToCart(productId, 1);
+      setAddingProdId(product.id);
+      await addToCart(product, 1);
     } finally {
       setAddingProdId(null);
     }
@@ -180,10 +180,14 @@ export const ConsultationPage: React.FC = () => {
       toast.error('Produk rekomendasi sedang habis stok.');
       return;
     }
+    let addedCount = 0;
     for (const p of available) {
-      await addToCart(p.id, 1);
+      const ok = await addToCart(p, 1);
+      if (ok) addedCount++;
     }
-    toast.success(`${available.length} produk rekomendasi ditambahkan ke keranjang!`);
+    if (addedCount > 0 && available.length > 1) {
+      toast.success(`${addedCount} produk rekomendasi berhasil ditambahkan ke keranjang!`);
+    }
   };
 
   return (
@@ -620,7 +624,7 @@ export const ConsultationPage: React.FC = () => {
                                         variant="primary"
                                         disabled={prod.stock <= 0 || !prod.is_active}
                                         isLoading={addingProdId === prod.id}
-                                        onClick={() => handleAddRecommendedProduct(prod.id)}
+                                        onClick={() => handleAddRecommendedProduct(prod)}
                                         className="flex-1"
                                         icon={<ShoppingBag className="w-3.5 h-3.5" />}
                                       >

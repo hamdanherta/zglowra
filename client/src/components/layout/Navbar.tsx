@@ -208,17 +208,17 @@ export const Navbar: React.FC = () => {
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-20">
           {/* Logo Brand */}
-          <Link to="/" className="flex items-center gap-3 select-none group shrink-0">
+          <Link to="/" className="flex items-center gap-2 sm:gap-3 select-none group shrink-0">
             <img
               src="/logo.png"
               alt="Logo ZGlowra"
-              className="h-12 w-12 object-contain rounded-2xl transition-transform group-hover:scale-105"
+              className="h-10 w-10 sm:h-12 sm:w-12 object-contain rounded-2xl transition-transform group-hover:scale-105"
             />
             <div className="flex flex-col">
-              <span className="font-serif text-2xl font-bold tracking-tight text-brand-text">
+              <span className="font-serif text-xl sm:text-2xl font-bold tracking-tight text-brand-text">
                 <span className="text-brand-gold">Z</span>Glowra
               </span>
-              <span className="text-[10px] font-semibold tracking-widest text-brand-gold uppercase -mt-1">
+              <span className="text-[9px] sm:text-[10px] font-semibold tracking-widest text-brand-gold uppercase -mt-1">
                 Zfree Glow
               </span>
             </div>
@@ -266,7 +266,7 @@ export const Navbar: React.FC = () => {
           </form>
 
           {/* Action Icons */}
-          <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             {/* Notification Bell (Logged-in users) */}
             {user && (
               <div ref={notifRef} className="relative">
@@ -279,10 +279,10 @@ export const Navbar: React.FC = () => {
                   aria-label="Notifikasi saya"
                   aria-expanded={notifOpen}
                   data-testid="navbar-notif-button"
-                  className="relative w-10 h-10 rounded-full bg-brand-soft hover:bg-brand-coral-soft flex items-center justify-center text-brand-text-body hover:text-brand-text transition-colors cursor-pointer"
+                  className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-brand-soft hover:bg-brand-coral-soft flex items-center justify-center text-brand-text-body hover:text-brand-text transition-colors cursor-pointer"
                   title="Notifikasi"
                 >
-                  <Bell className="w-5 h-5" aria-hidden="true" />
+                  <Bell className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
                   {unreadCount > 0 && (
                     <span
                       data-testid="navbar-notif-badge"
@@ -356,10 +356,10 @@ export const Navbar: React.FC = () => {
               </div>
             )}
 
-            {/* Wishlist */}
+            {/* Wishlist (desktop/tablet; also in mobile menu) */}
             <Link
               to="/akun/wishlist"
-              className="w-10 h-10 rounded-full bg-brand-soft hover:bg-brand-coral-soft flex items-center justify-center text-brand-text-body hover:text-brand-text transition-colors"
+              className="hidden sm:flex w-10 h-10 rounded-full bg-brand-soft hover:bg-brand-coral-soft items-center justify-center text-brand-text-body hover:text-brand-text transition-colors"
               title="Wishlist Saya"
               aria-label="Wishlist Saya"
             >
@@ -369,11 +369,11 @@ export const Navbar: React.FC = () => {
             {/* Cart Icon */}
             <Link
               to="/keranjang"
-              className="relative w-10 h-10 rounded-full bg-brand-soft hover:bg-brand-coral-soft flex items-center justify-center text-brand-text-body hover:text-brand-text transition-colors"
+              className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-brand-soft hover:bg-brand-coral-soft flex items-center justify-center text-brand-text-body hover:text-brand-text transition-colors"
               title="Keranjang Belanja"
               aria-label="Keranjang Belanja"
             >
-              <ShoppingBag className="w-5 h-5" aria-hidden="true" />
+              <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
               {cartCount > 0 && (
                 <span className="absolute -top-1 -right-1 bg-brand-text text-white text-[11px] font-bold h-5 min-w-[20px] px-1 rounded-full flex items-center justify-center shadow-button">
                   {cartCount}
@@ -392,7 +392,7 @@ export const Navbar: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setProfileDropdownOpen((prev) => !prev)}
-                  className="flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-full bg-brand-soft hover:bg-brand-coral-soft transition-colors cursor-pointer"
+                  className="flex items-center gap-2 p-1 sm:pl-2 sm:pr-3 sm:py-1.5 rounded-full bg-brand-soft hover:bg-brand-coral-soft transition-colors cursor-pointer"
                   aria-expanded={profileDropdownOpen}
                 >
                   <div className="w-7 h-7 rounded-full bg-brand-text text-white flex items-center justify-center text-xs font-bold">
@@ -503,7 +503,7 @@ export const Navbar: React.FC = () => {
               type="button"
               aria-label="Menu navigasi"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden w-10 h-10 rounded-full bg-brand-soft flex items-center justify-center text-brand-text-body cursor-pointer"
+              className="md:hidden w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-brand-soft flex items-center justify-center text-brand-text-body cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -535,6 +535,14 @@ export const Navbar: React.FC = () => {
                 {link.label}
               </Link>
             ))}
+
+            <Link
+              to="/akun/wishlist"
+              onClick={() => setMobileMenuOpen(false)}
+              className="px-4 py-2.5 rounded-2xl text-sm font-semibold text-brand-text-body hover:bg-brand-soft hover:text-brand-text"
+            >
+              Wishlist Saya
+            </Link>
 
             {!user && (
               <Link
