@@ -39,11 +39,16 @@ export const LoginPage: React.FC = () => {
         toast.success(data.message || 'Berhasil masuk!');
 
         if (data.user.role === 'admin') {
-          navigate('/admin');
+          navigate(queryRedirect.startsWith('/admin') ? queryRedirect : '/admin');
         } else if (data.user.role === 'supplier') {
-          navigate('/supplier');
+          navigate(queryRedirect.startsWith('/supplier') ? queryRedirect : '/supplier');
         } else {
-          navigate(queryRedirect);
+          const isSafeCustomerRedirect =
+            queryRedirect.startsWith('/') &&
+            !queryRedirect.startsWith('//') &&
+            !queryRedirect.startsWith('/admin') &&
+            !queryRedirect.startsWith('/supplier');
+          navigate(isSafeCustomerRedirect ? queryRedirect : '/');
         }
       } else {
         toast.error(data.message || 'Email atau kata sandi salah');

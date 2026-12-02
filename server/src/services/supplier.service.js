@@ -61,7 +61,15 @@ class SupplierService {
    * Supplier confirms or rejects the PO
    */
   async updateStatusBySupplier(purchaseId, supplierUserId, { action, note }) {
-    // action: 'confirm' or 'reject'
+    if (!['confirm', 'reject'].includes(action)) {
+      throw new Error('Aksi pembaruan status pesanan tidak valid.');
+    }
+
+    const trimmedNote = typeof note === 'string' ? note.trim() : '';
+    if (action === 'reject' && !trimmedNote) {
+      throw new Error('Alasan penolakan pesanan pembelian wajib diisi.');
+    }
+
     const connection = await pool.getConnection();
     await connection.beginTransaction();
 
@@ -76,7 +84,7 @@ class SupplierService {
       const supplierId = suppliers[0].id;
 
       const [purchases] = await connection.query(
-        'SELECT id, status FROM purchases WHERE id = ? AND supplier_id = ? FOR UPDATE',
+        'SELECT id, status, note FROM purchases WHERE id = ? AND supplier_id = ? FOR UPDATE',
         [purchaseId, supplierId]
       );
 
@@ -84,15 +92,26 @@ class SupplierService {
         throw new Error('Pesanan pembelian tidak ditemukan atau bukan milik Anda.');
       }
 
+      if (purchases[0].status !== 'Dibuat') {
+        throw new Error(`Pesanan pembelian dengan status "${purchases[0].status}" tidak dapat diproses lagi.`);
+      }
+
       const newStatus = action === 'confirm' ? 'Dikonfirmasi Supplier' : 'Ditolak';
+      const existingNote = (purchases[0].note || '').trim();
+      const noteLabel = action === 'reject' ? 'Alasan Penolakan Supplier' : 'Catatan Supplier';
+      const supplierNoteText = trimmedNote || 'Pesanan dikonfirmasi supplier';
+      const combinedNote = existingNote
+        ? `${existingNote} | ${noteLabel}: ${supplierNoteText}`
+        : `${noteLabel}: ${supplierNoteText}`;
+
       await connection.query(`
         UPDATE purchases
-        SET status = ?, note = CONCAT(IFNULL(note, ''), ' | Catatan Supplier: ', ?)
+        SET status = ?, note = ?
         WHERE id = ?
-      `, [newStatus, note || (action === 'confirm' ? 'Dikonfirmasi' : 'Ditolak'), purchaseId]);
+      `, [newStatus, combinedNote, purchaseId]);
 
       await connection.commit();
-      return true;
+      return { status: newStatus, note: combinedNote };
     } catch (err) {
       await connection.rollback();
       throw err;
@@ -105,6 +124,12 @@ class SupplierService {
    * Supplier marks shipment as sent
    */
   async shipPurchase(purchaseId, supplierUserId, { courier, trackingNumber }) {
+    const trimmedCourier = typeof courier === 'string' ? courier.trim() : '';
+    const trimmedTracking = typeof trackingNumber === 'string' ? trackingNumber.trim() : '';
+    if (!trimmedCourier || !trimmedTracking) {
+      throw new Error('Nama kurir/ekspedisi dan nomor resi wajib diisi.');
+    }
+
     const connection = await pool.getConnection();
     await connection.beginTransaction();
 
@@ -123,11 +148,15 @@ class SupplierService {
 
       if (purchases.length === 0) throw new Error('Pesanan pembelian tidak ditemukan.');
 
+      if (purchases[0].status !== 'Dikonfirmasi Supplier') {
+        throw new Error(`Pesanan dengan status "${purchases[0].status}" belum dapat dikirim. Konfirmasi pesanan terlebih dahulu.`);
+      }
+
       await connection.query(`
         UPDATE purchases
         SET status = 'Dikirim', courier = ?, tracking_number = ?, shipped_at = NOW()
         WHERE id = ?
-      `, [courier || 'Ekspedisi Khusus', trackingNumber || '-', purchaseId]);
+      `, [trimmedCourier, trimmedTracking, purchaseId]);
 
       await connection.commit();
       return true;
@@ -157,6 +186,14 @@ class SupplierService {
 
       if (po.status === 'Diterima') {
         throw new Error('Pesanan pembelian ini sudah pernah ditandai Diterima.');
+      }
+
+      if (po.status === 'Ditolak') {
+        throw new Error('Pesanan pembelian yang sudah ditolak supplier tidak dapat ditandai Diterima.');
+      }
+
+      if (po.status !== 'Dikirim') {
+        throw new Error(`Pesanan pembelian dengan status "${po.status}" belum dikirim oleh supplier.`);
       }
 
       // Fetch items

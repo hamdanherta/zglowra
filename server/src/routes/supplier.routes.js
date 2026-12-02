@@ -24,6 +24,7 @@ router.get('/dashboard', async (req, res) => {
         COUNT(CASE WHEN status = 'Dikonfirmasi Supplier' THEN 1 END) as ready_to_ship_count,
         COUNT(CASE WHEN status = 'Dikirim' THEN 1 END) as shipped_count,
         COUNT(CASE WHEN status = 'Diterima' THEN 1 END) as completed_count,
+        COUNT(CASE WHEN status = 'Ditolak' THEN 1 END) as rejected_count,
         COALESCE(SUM(CASE WHEN status = 'Diterima' THEN total ELSE 0 END), 0) as total_earnings
       FROM purchases
       WHERE supplier_id = ?
@@ -148,16 +149,27 @@ router.get('/products', async (req, res) => {
     if (!supplier) return res.status(404).json({ success: false, message: 'Data supplier tidak ditemukan.' });
 
     const [products] = await pool.query(`
-      SELECT sp.*, p.name, p.sku, p.stock as current_store_stock, img.path_thumb
-      FROM supplier_products sp
-      JOIN products p ON sp.product_id = p.id
+      SELECT
+        p.id as product_id,
+        p.name,
+        p.sku,
+        p.price as retail_price,
+        p.stock as current_store_stock,
+        COALESCE(sp.cost_price, ROUND(p.price * 0.6)) as cost_price,
+        COALESCE(sp.available_stock, 0) as available_stock,
+        COALESCE(sp.is_available, 0) as is_available,
+        CASE WHEN sp.id IS NOT NULL THEN 1 ELSE 0 END as is_configured,
+        img.path_thumb
+      FROM products p
+      LEFT JOIN supplier_products sp ON sp.product_id = p.id AND sp.supplier_id = ?
       LEFT JOIN product_images img ON p.id = img.product_id AND img.is_primary = 1
-      WHERE sp.supplier_id = ?
+      WHERE p.deleted_at IS NULL
       ORDER BY p.name ASC
     `, [supplier.id]);
 
     return res.json({ success: true, products });
   } catch (err) {
+    console.error('Supplier products fetch error:', err);
     return res.status(500).json({ success: false, message: 'Gagal memuat produk supplier.' });
   }
 });
@@ -167,16 +179,41 @@ router.put('/products/:productId', async (req, res) => {
     const supplier = await getSupplierRecord(req.user.id);
     if (!supplier) return res.status(404).json({ success: false, message: 'Data supplier tidak ditemukan.' });
 
-    const { cost_price, available_stock, is_available } = req.body;
+    const productId = parseInt(req.params.productId, 10);
+    const parsedCost = parseFloat(req.body.cost_price);
+    const parsedStock = parseInt(req.body.available_stock, 10);
+    const isAvailable = req.body.is_available ? 1 : 0;
+
+    if (!Number.isFinite(productId) || productId <= 0) {
+      return res.status(400).json({ success: false, message: 'Produk tidak valid.' });
+    }
+    if (!Number.isFinite(parsedCost) || parsedCost < 0) {
+      return res.status(400).json({ success: false, message: 'Harga pasokan harus berupa angka yang valid.' });
+    }
+    if (!Number.isFinite(parsedStock) || parsedStock < 0) {
+      return res.status(400).json({ success: false, message: 'Ketersediaan stok harus bernilai minimal 0.' });
+    }
+
+    const [prodRows] = await pool.query(
+      'SELECT id FROM products WHERE id = ? AND deleted_at IS NULL',
+      [productId]
+    );
+    if (prodRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Produk tidak ditemukan.' });
+    }
 
     await pool.query(`
-      UPDATE supplier_products
-      SET cost_price = ?, available_stock = ?, is_available = ?
-      WHERE supplier_id = ? AND product_id = ?
-    `, [cost_price, available_stock, is_available ? 1 : 0, supplier.id, req.params.productId]);
+      INSERT INTO supplier_products (supplier_id, product_id, cost_price, available_stock, is_available)
+      VALUES (?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        cost_price = VALUES(cost_price),
+        available_stock = VALUES(available_stock),
+        is_available = VALUES(is_available)
+    `, [supplier.id, productId, parsedCost, parsedStock, isAvailable]);
 
     return res.json({ success: true, message: 'Ketersediaan stok & harga pasokan berhasil diperbarui.' });
   } catch (err) {
+    console.error('Supplier product update error:', err);
     return res.status(500).json({ success: false, message: 'Gagal memperbarui stok produk.' });
   }
 });
@@ -193,14 +230,22 @@ router.get('/profile', async (req, res) => {
 
 router.put('/profile', async (req, res) => {
   try {
-    const { company_name, contact_person, phone, address } = req.body;
+    const companyName = typeof req.body.company_name === 'string' ? req.body.company_name.trim() : '';
+    const contactPerson = typeof req.body.contact_person === 'string' ? req.body.contact_person.trim() : '';
+    const phone = typeof req.body.phone === 'string' ? req.body.phone.trim() : '';
+    const address = typeof req.body.address === 'string' ? req.body.address.trim() : '';
+
+    if (!companyName || !contactPerson) {
+      return res.status(400).json({ success: false, message: 'Nama perusahaan dan nama PIC wajib diisi.' });
+    }
+
     await pool.query(`
       UPDATE suppliers
       SET company_name = ?, contact_person = ?, phone = ?, address = ?
       WHERE user_id = ?
-    `, [company_name, contact_person, phone, address, req.user.id]);
+    `, [companyName, contactPerson, phone, address, req.user.id]);
 
-    await pool.query('UPDATE users SET name = ?, phone = ? WHERE id = ?', [contact_person, phone, req.user.id]);
+    await pool.query('UPDATE users SET name = ?, phone = ? WHERE id = ?', [contactPerson, phone, req.user.id]);
 
     return res.json({ success: true, message: 'Profil supplier berhasil diperbarui.' });
   } catch (err) {

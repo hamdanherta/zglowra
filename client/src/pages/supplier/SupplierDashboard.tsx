@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Package, Truck, CheckCircle, Clock, DollarSign, ArrowRight } from 'lucide-react';
+import { Package, Truck, CheckCircle, Clock, XCircle, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -61,6 +61,13 @@ export const SupplierDashboard: React.FC = () => {
       icon: <CheckCircle className="w-5 h-5 text-[#137333]" />,
       bg: 'bg-[#E6F4EA]',
     },
+    {
+      title: 'PO Ditolak',
+      value: `${stats.rejected_count || 0} PO`,
+      desc: 'Ditolak dengan catatan pabrik',
+      icon: <XCircle className="w-5 h-5 text-danger" />,
+      bg: 'bg-[#FCE8E6]',
+    },
   ];
 
   return (
@@ -74,7 +81,7 @@ export const SupplierDashboard: React.FC = () => {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5">
         {statCards.map((c, i) => (
           <Card key={i} className="p-6 flex items-center justify-between">
             <div>
@@ -116,7 +123,20 @@ export const SupplierDashboard: React.FC = () => {
                 <p className="text-xs text-brand-text-body">
                   Admin Pemesan: <strong>{po.admin_name}</strong> &bull; Dibuat: {new Date(po.created_at).toLocaleDateString('id-ID')}
                 </p>
-                {po.note && <p className="text-xs text-brand-text-body/70 mt-1 italic">"{po.note}"</p>}
+                {po.note && (
+                  <p
+                    className={`text-xs mt-1.5 inline-flex items-start gap-1.5 px-3 py-1.5 rounded-xl ${
+                      po.status === 'Ditolak'
+                        ? 'bg-[#FCE8E6] text-[#9B1C1C] font-medium'
+                        : 'text-brand-text-body/70 italic px-0 py-0'
+                    }`}
+                  >
+                    {po.status === 'Ditolak' && (
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                    )}
+                    <span>{po.note}</span>
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center gap-4 self-end sm:self-center">

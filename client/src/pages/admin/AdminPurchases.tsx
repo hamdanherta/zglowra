@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, CheckCircle, Package, Trash2 } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Plus, CheckCircle, Package, Trash2, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -14,6 +14,14 @@ export const AdminPurchases: React.FC = () => {
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<string>('Semua');
+
+  const statusTabs = ['Semua', 'Dibuat', 'Dikonfirmasi Supplier', 'Dikirim', 'Diterima', 'Ditolak'];
+
+  const filteredPurchases = useMemo(() => {
+    if (statusFilter === 'Semua') return purchases;
+    return purchases.filter((po) => po.status === statusFilter);
+  }, [purchases, statusFilter]);
 
   // New PO Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -174,21 +182,53 @@ export const AdminPurchases: React.FC = () => {
         </Button>
       </div>
 
+      {/* Status Filter Tabs */}
+      <div className="flex flex-wrap items-center gap-2">
+        {statusTabs.map((tab) => {
+          const count = tab === 'Semua' ? purchases.length : purchases.filter((p) => p.status === tab).length;
+          const active = statusFilter === tab;
+          return (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setStatusFilter(tab)}
+              className={`px-3.5 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                active
+                  ? 'bg-brand-text text-white shadow-sm'
+                  : 'bg-white text-brand-text-body hover:bg-brand-soft'
+              }`}
+            >
+              {tab} ({count})
+            </button>
+          );
+        })}
+      </div>
+
       <Card className="p-6">
         {loading ? (
-          <div className="py-12 text-center text-xs text-brand-text-body/70">
-            Memuat data pembelian stok (PO)...
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-16 bg-brand-soft rounded-2xl animate-pulse" />
+            ))}
           </div>
-        ) : purchases.length === 0 ? (
+        ) : filteredPurchases.length === 0 ? (
           <div className="py-12 text-center space-y-3">
             <Package className="w-10 h-10 text-brand-text/40 mx-auto" aria-hidden="true" />
-            <p className="font-serif text-lg font-bold text-brand-text">Belum Ada Pesanan Pembelian (PO)</p>
-            <p className="text-xs text-brand-text-body/70">
-              Buat Purchase Order ke mitra supplier untuk menambah stok produk Anda.
+            <p className="font-serif text-lg font-bold text-brand-text">
+              {statusFilter === 'Semua'
+                ? 'Belum Ada Pesanan Pembelian (PO)'
+                : `Tidak Ada PO dengan Status "${statusFilter}"`}
             </p>
-            <Button size="sm" onClick={handleOpenCreateModal} icon={<Plus className="w-4 h-4" />}>
-              Buat PO Baru
-            </Button>
+            <p className="text-xs text-brand-text-body/70">
+              {statusFilter === 'Semua'
+                ? 'Buat Purchase Order ke mitra supplier untuk menambah stok produk Anda.'
+                : 'Pilih tab status lain untuk melihat daftar PO lainnya.'}
+            </p>
+            {statusFilter === 'Semua' && (
+              <Button size="sm" onClick={handleOpenCreateModal} icon={<Plus className="w-4 h-4" />}>
+                Buat PO Baru
+              </Button>
+            )}
           </div>
         ) : (
           <>
@@ -197,7 +237,7 @@ export const AdminPurchases: React.FC = () => {
                 <thead>
                   <tr className="bg-brand-soft text-brand-text font-bold uppercase tracking-wider">
                     <th className="p-3.5 rounded-l-2xl">Kode PO</th>
-                    <th className="p-3.5">Supplier</th>
+                    <th className="p-3.5">Supplier &amp; Catatan</th>
                     <th className="p-3.5">Tanggal</th>
                     <th className="p-3.5">Ekspedisi / Resi</th>
                     <th className="p-3.5">Total Biaya</th>
@@ -206,30 +246,46 @@ export const AdminPurchases: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="">
-                  {purchases.map((po, i) => (
+                  {filteredPurchases.map((po, i) => (
                     <tr key={po.id} className={i % 2 === 0 ? 'bg-white' : 'bg-brand-soft/40'}>
-                      <td className="p-3.5 font-mono font-bold text-brand-text">{po.code}</td>
-                      <td className="p-3.5 font-semibold text-brand-text-body">{po.supplier_name}</td>
-                      <td className="p-3.5 text-brand-text-body/70">
+                      <td className="p-3.5 font-mono font-bold text-brand-text align-top">{po.code}</td>
+                      <td className="p-3.5 align-top max-w-[280px]">
+                        <span className="font-semibold text-brand-text-body block">{po.supplier_name}</span>
+                        {po.note && (
+                          <div
+                            className={`mt-1.5 px-2.5 py-1.5 rounded-xl text-[11px] leading-relaxed flex items-start gap-1.5 ${
+                              po.status === 'Ditolak'
+                                ? 'bg-[#FCE8E6] text-[#9B1C1C] font-medium'
+                                : 'bg-brand-soft text-brand-text-body/80'
+                            }`}
+                          >
+                            {po.status === 'Ditolak' && (
+                              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                            )}
+                            <span className="break-words">{po.note}</span>
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-3.5 text-brand-text-body/70 align-top">
                         {new Date(po.created_at).toLocaleDateString('id-ID')}
                       </td>
-                      <td className="p-3.5">
+                      <td className="p-3.5 align-top">
                         {po.courier ? (
                           <div>
                             <span className="font-semibold text-brand-text-body">{po.courier}</span>
-                            <span className="block font-mono text-[10px] text-brand-gold">{po.tracking_number}</span>
+                            <span className="block font-mono text-[10px] text-[#8C6D1F] font-semibold">{po.tracking_number}</span>
                           </div>
                         ) : (
                           <span className="text-brand-text-body/40">Belum Dikirim</span>
                         )}
                       </td>
-                      <td className="p-3.5 font-serif font-bold text-brand-text">
+                      <td className="p-3.5 font-serif font-bold text-brand-text align-top">
                         Rp {parseFloat(po.total).toLocaleString('id-ID')}
                       </td>
-                      <td className="p-3.5">
+                      <td className="p-3.5 align-top">
                         <StatusBadge status={po.status} />
                       </td>
-                      <td className="p-3.5 text-right">
+                      <td className="p-3.5 text-right align-top">
                         <div className="inline-flex items-center gap-2 justify-end">
                           {po.status === 'Dikirim' ? (
                             <Button
@@ -241,8 +297,16 @@ export const AdminPurchases: React.FC = () => {
                               Tandai Diterima
                             </Button>
                           ) : (
-                            <span className="text-xs text-brand-text-body/50 italic">
-                              {po.status === 'Diterima' ? 'Selesai' : 'Menunggu Supplier'}
+                            <span
+                              className={`text-xs italic ${
+                                po.status === 'Ditolak' ? 'text-danger font-semibold not-italic' : 'text-brand-text-body/50'
+                              }`}
+                            >
+                              {po.status === 'Diterima'
+                                ? 'Selesai'
+                                : po.status === 'Ditolak'
+                                ? 'Ditolak Supplier'
+                                : 'Menunggu Supplier'}
                             </span>
                           )}
                           {['Dibuat', 'Ditolak'].includes(po.status) && (
@@ -266,13 +330,27 @@ export const AdminPurchases: React.FC = () => {
 
             {/* Mobile View */}
             <div className="md:hidden space-y-3">
-              {purchases.map((po) => (
+              {filteredPurchases.map((po) => (
                 <div key={po.id} className="p-4 bg-brand-soft rounded-2xl flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-mono font-bold text-xs text-brand-text">{po.code}</span>
                     <StatusBadge status={po.status} />
                   </div>
                   <p className="text-xs font-semibold text-brand-text-body">{po.supplier_name}</p>
+                  {po.note && (
+                    <div
+                      className={`px-3 py-2 rounded-xl text-[11px] leading-relaxed flex items-start gap-1.5 ${
+                        po.status === 'Ditolak'
+                          ? 'bg-[#FCE8E6] text-[#9B1C1C] font-medium'
+                          : 'bg-white text-brand-text-body/80'
+                      }`}
+                    >
+                      {po.status === 'Ditolak' && (
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                      )}
+                      <span>{po.note}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between pt-2">
                     <span className="font-serif font-bold text-sm text-brand-text">
                       Rp {parseFloat(po.total).toLocaleString('id-ID')}
