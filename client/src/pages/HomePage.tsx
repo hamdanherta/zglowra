@@ -102,32 +102,20 @@ export const HomePage: React.FC = () => {
             </div>
 
             {/* Right Hero Visual Art */}
-            <div className="lg:col-span-5 relative flex justify-center">
-              <div className="relative w-full max-w-md aspect-[4/5] rounded-[36px] bg-gradient-to-tr from-brand-coral-soft to-white shadow-card-hover overflow-hidden flex items-center justify-center p-3">
-                <img
-                  src="/hero-welcome.webp"
-                  alt="Koleksi Perawatan Kulit Zfree Glow"
-                  width={768}
-                  height={1024}
-                  loading="eager"
-                  decoding="async"
-                  {...({ fetchpriority: 'high' } as Record<string, string>)}
-                  className="w-full h-full object-cover rounded-[28px]"
-                  onError={(e) => {
-                    e.currentTarget.src = '/logo.png';
-                  }}
-                />
-                {/* Floating pill badge */}
-                <div className="absolute bottom-6 left-6 right-6 bg-white/95 backdrop-blur-md p-4 rounded-card shadow-card flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-full bg-brand-coral-soft text-brand-text flex items-center justify-center shrink-0">
-                    <Heart className="w-6 h-6 fill-current" />
-                  </div>
-                  <div>
-                    <p className="font-serif font-bold text-brand-text text-sm">Zfree Glow Gluta-Kojic</p>
-                    <p className="text-xs text-brand-text-body/70">Terlaris Bulan Ini &bull; Rating 5.0</p>
-                  </div>
-                </div>
-              </div>
+            <div className="lg:col-span-5 flex items-center justify-center">
+              <img
+                src="/hero-welcome.webp"
+                alt="Koleksi Perawatan Kulit Zfree Glow"
+                width={849}
+                height={1024}
+                loading="eager"
+                decoding="async"
+                {...({ fetchpriority: 'high' } as Record<string, string>)}
+                className="w-full max-w-[340px] sm:max-w-[400px] lg:max-w-[440px] h-auto object-contain select-none drop-shadow-[0_18px_32px_rgba(176,75,78,0.16)]"
+                onError={(e) => {
+                  e.currentTarget.src = '/logo.png';
+                }}
+              />
             </div>
           </div>
         </div>
