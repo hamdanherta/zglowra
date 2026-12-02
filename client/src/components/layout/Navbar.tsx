@@ -192,9 +192,6 @@ export const Navbar: React.FC = () => {
   };
 
   const navLinks = [
-    { label: 'Beranda', path: '/' },
-    { label: 'Katalog Produk', path: '/produk' },
-    { label: 'Konsultasi Kulit', path: '/konsultasi' },
     { label: 'Tentang Kami', path: '/tentang' },
     { label: 'Kontak', path: '/kontak' },
   ];
