@@ -53,14 +53,20 @@ import SupplierProfile from './pages/supplier/SupplierProfile';
 const ProtectedAdmin: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
   if (loading) return null;
-  if (!user || user.role !== 'admin') return <Navigate to="/masuk?redirect=/admin" replace />;
+  if (!user) return <Navigate to="/masuk?redirect=/admin" replace />;
+  if (user.role !== 'admin') {
+    return <Navigate to={user.role === 'supplier' ? '/supplier' : '/'} replace />;
+  }
   return <>{children}</>;
 };
 
 const ProtectedSupplier: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
   if (loading) return null;
-  if (!user || user.role !== 'supplier') return <Navigate to="/masuk?redirect=/supplier" replace />;
+  if (!user) return <Navigate to="/masuk?redirect=/supplier" replace />;
+  if (user.role !== 'supplier') {
+    return <Navigate to={user.role === 'admin' ? '/admin' : '/'} replace />;
+  }
   return <>{children}</>;
 };
 

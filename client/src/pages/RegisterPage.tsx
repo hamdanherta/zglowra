@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { User, Mail, Phone, Lock, UserPlus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import Input from '../components/ui/Input';
@@ -7,7 +7,7 @@ import Button from '../components/ui/Button';
 import { toast } from 'sonner';
 
 export const RegisterPage: React.FC = () => {
-  const { login } = useAuth();
+  const { user, loading, login } = useAuth();
   const navigate = useNavigate();
 
   const [name, setName] = useState('');
@@ -15,6 +15,25 @@ export const RegisterPage: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+
+  if (loading) {
+    return (
+      <div className="min-h-[75vh] flex items-center justify-center px-4">
+        <div className="w-full max-w-md bg-white rounded-card shadow-card p-8 space-y-4 animate-pulse">
+          <div className="h-6 w-40 bg-brand-soft rounded-lg" />
+          <div className="h-4 w-64 bg-brand-soft rounded-lg" />
+          <div className="h-11 w-full bg-brand-soft rounded-xl" />
+          <div className="h-11 w-full bg-brand-soft rounded-xl" />
+        </div>
+      </div>
+    );
+  }
+
+  if (user) {
+    const target =
+      user.role === 'admin' ? '/admin' : user.role === 'supplier' ? '/supplier' : '/';
+    return <Navigate to={target} replace />;
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,7 +54,7 @@ export const RegisterPage: React.FC = () => {
       if (data.success && data.token && data.user) {
         login(data.user, data.token);
         toast.success(data.message || 'Pendaftaran berhasil!');
-        navigate('/');
+        navigate('/', { replace: true });
       } else {
         toast.error(data.message || 'Gagal mendaftar');
       }
