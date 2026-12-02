@@ -19,15 +19,21 @@ export const Modal: React.FC<ModalProps> = ({
   maxWidth = 'md',
 }) => {
   useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = 'unset';
-    }
+    if (!isOpen) return;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
     return () => {
       document.body.style.overflow = 'unset';
+      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen]);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -39,7 +45,11 @@ export const Modal: React.FC<ModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+    >
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-brand-text-body/30 backdrop-blur-sm transition-opacity"
@@ -63,10 +73,12 @@ export const Modal: React.FC<ModalProps> = ({
             </h3>
           ) : <div />}
           <button
+            type="button"
             onClick={onClose}
-            className="w-10 h-10 rounded-full bg-brand-soft flex items-center justify-center text-brand-text-body hover:bg-brand-coral-soft transition-colors"
+            aria-label="Tutup modal"
+            className="w-10 h-10 rounded-full bg-brand-soft flex items-center justify-center text-brand-text-body hover:bg-brand-coral-soft transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
         <div>{children}</div>
