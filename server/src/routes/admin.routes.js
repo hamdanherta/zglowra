@@ -225,6 +225,9 @@ router.post('/products', upload.array('images', 6), async (req, res) => {
     return res.status(201).json({ success: true, message: 'Produk berhasil ditambahkan!', productId });
   } catch (err) {
     console.error('Create product error:', err);
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ success: false, message: 'Kode SKU sudah digunakan produk lain. Gunakan SKU yang berbeda.' });
+    }
     return res.status(500).json({ success: false, message: 'Gagal menambahkan produk.' });
   }
 });
@@ -329,6 +332,9 @@ router.put('/products/:id', upload.array('images', 6), async (req, res) => {
     return res.json({ success: true, message: 'Produk berhasil diperbarui!' });
   } catch (err) {
     console.error('Update product error:', err);
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ success: false, message: 'Kode SKU sudah digunakan produk lain.' });
+    }
     return res.status(500).json({ success: false, message: 'Gagal memperbarui produk.' });
   }
 });
@@ -366,6 +372,9 @@ router.post('/categories', async (req, res) => {
 
     return res.status(201).json({ success: true, message: 'Kategori berhasil dibuat.', categoryId: resDb.insertId });
   } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ success: false, message: 'Nama kategori sudah terdaftar.' });
+    }
     return res.status(500).json({ success: false, message: 'Gagal menambahkan kategori.' });
   }
 });
@@ -373,13 +382,19 @@ router.post('/categories', async (req, res) => {
 router.put('/categories/:id', async (req, res) => {
   try {
     const { name, description } = req.body;
+    if (!name || !name.trim()) {
+      return res.status(400).json({ success: false, message: 'Nama kategori wajib diisi.' });
+    }
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
     await pool.query(
       'UPDATE categories SET name = ?, slug = ?, description = ? WHERE id = ?',
-      [name, slug, description, req.params.id]
+      [name.trim(), slug, description || null, req.params.id]
     );
     return res.json({ success: true, message: 'Kategori berhasil diperbarui.' });
   } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ success: false, message: 'Nama kategori sudah digunakan kategori lain.' });
+    }
     return res.status(500).json({ success: false, message: 'Gagal memperbarui kategori.' });
   }
 });
@@ -635,7 +650,75 @@ router.post('/suppliers', async (req, res) => {
 
     return res.status(201).json({ success: true, message: 'Supplier berhasil didaftarkan.', supplierId: supRes.insertId });
   } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ success: false, message: 'Email supplier sudah terdaftar. Gunakan email lain.' });
+    }
     return res.status(500).json({ success: false, message: 'Gagal menambahkan supplier.' });
+  }
+});
+
+router.put('/suppliers/:id', async (req, res) => {
+  try {
+    const supplierId = req.params.id;
+    const { company_name, contact_person, phone, email, address, password } = req.body;
+    if (!company_name || !contact_person || !email) {
+      return res.status(400).json({ success: false, message: 'Perusahaan, kontak, dan email wajib diisi.' });
+    }
+
+    const [supRows] = await pool.query('SELECT user_id FROM suppliers WHERE id = ?', [supplierId]);
+    if (supRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Data supplier tidak ditemukan.' });
+    }
+    const userId = supRows[0].user_id;
+
+    if (password && password.trim()) {
+      const hashedPassword = await bcrypt.hash(password.trim(), 10);
+      await pool.query(
+        'UPDATE users SET name = ?, email = ?, phone = ?, password = ? WHERE id = ?',
+        [contact_person.trim(), email.toLowerCase().trim(), phone || '', hashedPassword, userId]
+      );
+    } else {
+      await pool.query(
+        'UPDATE users SET name = ?, email = ?, phone = ? WHERE id = ?',
+        [contact_person.trim(), email.toLowerCase().trim(), phone || '', userId]
+      );
+    }
+
+    await pool.query(
+      'UPDATE suppliers SET company_name = ?, contact_person = ?, phone = ?, address = ? WHERE id = ?',
+      [company_name.trim(), contact_person.trim(), phone || '', address || '', supplierId]
+    );
+
+    return res.json({ success: true, message: 'Data supplier berhasil diperbarui.' });
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ success: false, message: 'Email sudah digunakan akun lain.' });
+    }
+    return res.status(500).json({ success: false, message: 'Gagal memperbarui data supplier.' });
+  }
+});
+
+router.delete('/suppliers/:id', async (req, res) => {
+  try {
+    const supplierId = req.params.id;
+    const [supRows] = await pool.query('SELECT user_id FROM suppliers WHERE id = ?', [supplierId]);
+    if (supRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Data supplier tidak ditemukan.' });
+    }
+
+    const [poRows] = await pool.query('SELECT id FROM purchases WHERE supplier_id = ? LIMIT 1', [supplierId]);
+    if (poRows.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Supplier tidak dapat dihapus karena masih memiliki riwayat pesanan pembelian (PO).',
+      });
+    }
+
+    await pool.query('DELETE FROM suppliers WHERE id = ?', [supplierId]);
+    await pool.query('DELETE FROM users WHERE id = ?', [supRows[0].user_id]);
+    return res.json({ success: true, message: 'Supplier berhasil dihapus.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Gagal menghapus supplier.' });
   }
 });
 
@@ -675,6 +758,25 @@ router.put('/purchases/:id/receive', async (req, res) => {
     return res.json({ success: true, message: 'Barang telah diterima! Stok produk otomatis bertambah.' });
   } catch (err) {
     return res.status(400).json({ success: false, message: err.message || 'Gagal menerima pesanan pembelian.' });
+  }
+});
+
+router.delete('/purchases/:id', async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT id, status FROM purchases WHERE id = ?', [req.params.id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Data PO tidak ditemukan.' });
+    }
+    if (!['Dibuat', 'Ditolak'].includes(rows[0].status)) {
+      return res.status(400).json({
+        success: false,
+        message: `PO berstatus "${rows[0].status}" tidak dapat dihapus.`,
+      });
+    }
+    await pool.query('DELETE FROM purchases WHERE id = ?', [req.params.id]);
+    return res.json({ success: true, message: 'Pesanan pembelian (PO) berhasil dihapus.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Gagal menghapus pesanan pembelian.' });
   }
 });
 
@@ -750,16 +852,46 @@ router.get('/vouchers', async (req, res) => {
 router.post('/vouchers', async (req, res) => {
   try {
     const { code, type, value, min_purchase, quota, starts_at, ends_at, is_active } = req.body;
-    await pool.query(`
+    if (!code || !String(code).trim() || !value) {
+      return res.status(400).json({ success: false, message: 'Kode kupon dan nilai potongan wajib diisi.' });
+    }
+    const [resDb] = await pool.query(`
       INSERT INTO vouchers (code, type, value, min_purchase, quota, starts_at, ends_at, is_active)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `, [
-      code.toUpperCase().trim(), type || 'percent', value, min_purchase || 0,
+      String(code).toUpperCase().trim(), type || 'percent', value, min_purchase || 0,
       quota || 100, starts_at || null, ends_at || null, is_active !== undefined ? (is_active ? 1 : 0) : 1
     ]);
-    return res.status(201).json({ success: true, message: 'Voucher berhasil dibuat.' });
+    return res.status(201).json({ success: true, message: 'Voucher berhasil dibuat.', voucherId: resDb.insertId });
   } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ success: false, message: 'Kode kupon sudah digunakan. Gunakan kode lain.' });
+    }
     return res.status(500).json({ success: false, message: 'Gagal membuat voucher.' });
+  }
+});
+
+router.put('/vouchers/:id', async (req, res) => {
+  try {
+    const { code, type, value, min_purchase, quota, starts_at, ends_at, is_active } = req.body;
+    if (!code || !String(code).trim() || !value) {
+      return res.status(400).json({ success: false, message: 'Kode kupon dan nilai potongan wajib diisi.' });
+    }
+    await pool.query(`
+      UPDATE vouchers
+      SET code = ?, type = ?, value = ?, min_purchase = ?, quota = ?, starts_at = ?, ends_at = ?, is_active = ?
+      WHERE id = ?
+    `, [
+      String(code).toUpperCase().trim(), type || 'percent', value, min_purchase || 0,
+      quota || 100, starts_at || null, ends_at || null, is_active !== undefined ? (is_active ? 1 : 0) : 1,
+      req.params.id
+    ]);
+    return res.json({ success: true, message: 'Voucher berhasil diperbarui.' });
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ success: false, message: 'Kode kupon sudah digunakan kupon lain.' });
+    }
+    return res.status(500).json({ success: false, message: 'Gagal memperbarui voucher.' });
   }
 });
 

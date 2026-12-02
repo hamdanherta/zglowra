@@ -28,14 +28,6 @@ import Modal from '../components/ui/Modal';
 import { toast } from 'sonner';
 
 const PAYMENT_MODAL_DURATION_SECONDS = 15 * 60; // 15 menit
-const QRIS_CHANNELS = [
-  'QRIS Umum',
-  'GoPay',
-  'DANA',
-  'OVO',
-  'ShopeePay',
-  'Mobile Banking',
-];
 
 const DEFAULT_BRI_ACCOUNT = {
   bank: 'BRI',
@@ -71,7 +63,6 @@ export const CheckoutPage: React.FC = () => {
   // Payment Modal State (QRIS Modal or Bank BRI Modal — only shown AFTER customer clicks Lanjut Pembayaran)
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [modalTimeLeft, setModalTimeLeft] = useState<number>(PAYMENT_MODAL_DURATION_SECONDS);
-  const [qrisChannel, setQrisChannel] = useState<string>('QRIS Umum');
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofPreviewUrl, setProofPreviewUrl] = useState<string | null>(null);
   const [qrisZoomOpen, setQrisZoomOpen] = useState(false);
@@ -277,11 +268,7 @@ export const CheckoutPage: React.FC = () => {
         if (proofFile) {
           const payForm = new FormData();
           payForm.append('proof', proofFile);
-          const bankLabel = isQrisSelected
-            ? qrisChannel === 'QRIS Umum'
-              ? 'QRIS'
-              : `QRIS - ${qrisChannel}`
-            : bankAccount.bank || 'BRI';
+          const bankLabel = isQrisSelected ? 'QRIS' : bankAccount.bank || 'BRI';
           payForm.append('bank', bankLabel);
           payForm.append('amount', String(data.order.total));
 
@@ -472,7 +459,7 @@ export const CheckoutPage: React.FC = () => {
                         QRIS (Zfree_glow)
                       </span>
                       <span className="text-[11px] text-brand-text-body/70">
-                        Scan via GoPay, DANA, OVO, ShopeePay &amp; Mobile Banking
+                        Scan QRIS melalui aplikasi pembayaran &amp; mobile banking
                       </span>
                     </div>
                   </div>
@@ -716,9 +703,9 @@ export const CheckoutPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* QRIS Info & Channel */}
+              {/* QRIS Info */}
               <div className="md:col-span-7 space-y-4">
-                <div className="bg-brand-soft rounded-2xl p-4 space-y-2">
+                <div className="bg-brand-soft rounded-2xl p-4 space-y-2.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-brand-text-body/70">Merchant</span>
                     <strong className="text-brand-text">Zfree_glow, Pakaian</strong>
@@ -748,26 +735,8 @@ export const CheckoutPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div>
-                  <span className="block text-[11px] font-bold uppercase tracking-wider text-brand-text-body mb-2">
-                    Aplikasi Pembayaran QRIS
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {QRIS_CHANNELS.map((ch) => (
-                      <button
-                        type="button"
-                        key={ch}
-                        onClick={() => setQrisChannel(ch)}
-                        className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold transition-all cursor-pointer ${
-                          qrisChannel === ch
-                            ? 'bg-brand-text text-white shadow-button'
-                            : 'bg-brand-soft text-brand-text-body hover:bg-brand-coral-soft'
-                        }`}
-                      >
-                        {ch}
-                      </button>
-                    ))}
-                  </div>
+                <div className="p-3.5 rounded-2xl bg-brand-soft/70 text-[11px] text-brand-text-body/80 leading-relaxed">
+                  Scan kode QRIS di samping menggunakan aplikasi pembayaran atau mobile banking berlogo QRIS, lalu unggah bukti bayar di bawah ini agar langsung diverifikasi Admin.
                 </div>
               </div>
             </div>

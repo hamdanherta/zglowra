@@ -117,16 +117,20 @@ export const AdminCategories: React.FC = () => {
               </div>
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
+                  aria-label={`Edit kategori ${c.name}`}
                   onClick={() => handleOpenModal(c)}
-                  className="p-2 rounded-xl bg-white text-brand-text hover:bg-brand-coral-soft"
+                  className="p-2 rounded-xl bg-white text-brand-text hover:bg-brand-coral-soft cursor-pointer"
                 >
-                  <Edit2 className="w-4 h-4" />
+                  <Edit2 className="w-4 h-4" aria-hidden="true" />
                 </button>
                 <button
+                  type="button"
+                  aria-label={`Hapus kategori ${c.name}`}
                   onClick={() => handleDelete(c.id)}
-                  className="p-2 rounded-xl bg-white text-danger hover:bg-[#FCE8E6]"
+                  className="p-2 rounded-xl bg-white text-danger hover:bg-[#FCE8E6] cursor-pointer"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
             </div>

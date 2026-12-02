@@ -16,15 +16,6 @@ import Card from '../components/ui/Card';
 import Modal from '../components/ui/Modal';
 import { toast } from 'sonner';
 
-const QRIS_CHANNELS = [
-  'QRIS Umum',
-  'GoPay',
-  'DANA',
-  'OVO',
-  'ShopeePay',
-  'Mobile Banking',
-];
-
 const formatRemaining = (totalSeconds: number) => {
   const safe = Math.max(0, totalSeconds);
   const hours = Math.floor(safe / 3600);
@@ -44,7 +35,6 @@ export const PaymentInstructionPage: React.FC = () => {
   const [order, setOrder] = useState<any>(null);
   const [bankAccounts, setBankAccounts] = useState<any[]>([]);
   const [selectedBank, setSelectedBank] = useState('QRIS');
-  const [qrisChannel, setQrisChannel] = useState('QRIS Umum');
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -138,13 +128,7 @@ export const PaymentInstructionPage: React.FC = () => {
       setIsUploading(true);
       const formData = new FormData();
       formData.append('proof', proofFile);
-      const paymentLabel =
-        selectedBank === 'QRIS'
-          ? qrisChannel === 'QRIS Umum'
-            ? 'QRIS'
-            : `QRIS - ${qrisChannel}`
-          : selectedBank;
-      formData.append('bank', paymentLabel);
+      formData.append('bank', selectedBank === 'QRIS' ? 'QRIS' : selectedBank);
       formData.append('amount', String(order.total));
 
       const res = await fetch(`/api/customer/orders/${order.code}/payment`, {
@@ -314,31 +298,9 @@ export const PaymentInstructionPage: React.FC = () => {
                   <p className="text-brand-text-body/70">
                     NMID: <strong className="font-mono text-brand-text-body">ID1026649876616</strong>
                   </p>
-                  <p className="text-brand-text-body/70">
-                    Mendukung: <strong>GoPay, DANA, OVO, ShopeePay, BCA, Mandiri, BRI, BNI, dll.</strong>
+                  <p className="text-brand-text-body/70 pt-1 leading-relaxed">
+                    Satu QRIS berlaku untuk seluruh aplikasi pembayaran &amp; mobile banking yang mendukung QRIS.
                   </p>
-                </div>
-
-                <div>
-                  <span className="block text-xs font-bold uppercase tracking-wider text-brand-text-body mb-2">
-                    Aplikasi Pembayaran QRIS
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    {QRIS_CHANNELS.map((ch) => (
-                      <button
-                        type="button"
-                        key={ch}
-                        onClick={() => setQrisChannel(ch)}
-                        className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                          qrisChannel === ch
-                            ? 'bg-brand-text text-white shadow-button'
-                            : 'bg-white text-brand-text-body hover:bg-brand-coral-soft'
-                        }`}
-                      >
-                        {ch}
-                      </button>
-                    ))}
-                  </div>
                 </div>
               </div>
             </div>
