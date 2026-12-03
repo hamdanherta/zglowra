@@ -6,25 +6,35 @@ import Button from '../../components/ui/Button';
 import { toast } from 'sonner';
 
 export const SupplierProfile: React.FC = () => {
-  const { token, user } = useAuth();
+  const { token, user, updateUser } = useAuth();
   const [profile, setProfile] = useState<any>({
     company_name: '',
     contact_person: '',
     phone: '',
     address: '',
   });
+  const [loading, setLoading] = useState(true);
   const [isUpdating, setIsUpdating] = useState(false);
 
   useEffect(() => {
+    if (!token) return;
+    setLoading(true);
     fetch('/api/supplier/profile', {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then((r) => r.json())
       .then((d) => {
         if (d.success && d.supplier) {
-          setProfile(d.supplier);
+          setProfile({
+            company_name: d.supplier.company_name || '',
+            contact_person: d.supplier.contact_person || '',
+            phone: d.supplier.phone || '',
+            address: d.supplier.address || '',
+          });
         }
-      });
+      })
+      .catch(() => toast.error('Gagal memuat profil perusahaan'))
+      .finally(() => setLoading(false));
   }, [token]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -41,6 +51,13 @@ export const SupplierProfile: React.FC = () => {
       });
       const data = await res.json();
       if (data.success) {
+        if (user) {
+          updateUser({
+            ...user,
+            name: profile.contact_person.trim() || user.name,
+            phone: profile.phone,
+          });
+        }
         toast.success(data.message);
       } else {
         toast.error(data.message);
@@ -60,6 +77,14 @@ export const SupplierProfile: React.FC = () => {
       </div>
 
       <Card className="p-6">
+        {loading ? (
+          <div className="space-y-4 animate-pulse">
+            <div className="h-11 bg-brand-soft rounded-xl" />
+            <div className="h-11 bg-brand-soft rounded-xl" />
+            <div className="h-11 bg-brand-soft rounded-xl" />
+            <div className="h-24 bg-brand-soft rounded-xl" />
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <Input
             label="Nama Perusahaan / Pabrik"
@@ -107,6 +132,7 @@ export const SupplierProfile: React.FC = () => {
             Simpan Perubahan
           </Button>
         </form>
+        )}
       </Card>
     </div>
   );

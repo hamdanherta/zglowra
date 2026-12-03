@@ -45,6 +45,27 @@ export const ProductDetailPage: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [slug, navigate]);
 
+  useEffect(() => {
+    if (!token || !product?.id) {
+      setIsWishlisted(false);
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/customer/wishlist', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled && d.success && Array.isArray(d.wishlist)) {
+          setIsWishlisted(d.wishlist.some((item: any) => item.id === product.id));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [token, product?.id]);
+
   if (loading || !product) {
     return (
       <div className="max-w-[1280px] mx-auto px-4 py-20 text-center">
@@ -160,8 +181,8 @@ export const ProductDetailPage: React.FC = () => {
             <div className="flex items-center gap-4 text-xs font-semibold text-brand-text-body">
               <div className="flex items-center gap-1.5 bg-brand-gold-soft text-[#8C6D1F] px-3 py-1 rounded-full">
                 <Star className="w-3.5 h-3.5 fill-current" />
-                <span>{rating.toFixed(1)}</span>
-                <span className="text-[11px] opacity-80">({product.review_count || 1} ulasan)</span>
+                <span>{product.review_count > 0 ? rating.toFixed(1) : 'Baru'}</span>
+                <span className="text-[11px] opacity-80">({product.review_count || 0} ulasan)</span>
               </div>
               <span className="text-brand-text-body/70">Terjual {product.sold_count || 0}+ pcs</span>
             </div>

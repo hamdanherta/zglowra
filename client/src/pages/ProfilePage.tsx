@@ -9,7 +9,7 @@ import Modal from '../components/ui/Modal';
 import { toast } from 'sonner';
 
 export const ProfilePage: React.FC = () => {
-  const { user, token, updateUser } = useAuth();
+  const { user, token, loading: authLoading, updateUser } = useAuth();
   const navigate = useNavigate();
 
   const [name, setName] = useState(user?.name || '');
@@ -34,12 +34,25 @@ export const ProfilePage: React.FC = () => {
   });
 
   useEffect(() => {
+    if (user) {
+      setName(user.name || '');
+      setPhone(user.phone || '');
+      setNewAddress((prev) => ({
+        ...prev,
+        penerima: prev.penerima || user.name || '',
+        telepon: prev.telepon || user.phone || '',
+      }));
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (authLoading) return;
     if (!token) {
-      navigate('/masuk');
+      navigate('/masuk?redirect=/akun/profil', { replace: true });
       return;
     }
     fetchAddresses();
-  }, [token, navigate]);
+  }, [token, authLoading, navigate]);
 
   const fetchAddresses = async () => {
     try {
@@ -101,6 +114,17 @@ export const ProfilePage: React.FC = () => {
       if (data.success) {
         toast.success('Alamat berhasil disimpan');
         setAddressModalOpen(false);
+        setNewAddress({
+          label: 'Rumah',
+          penerima: user?.name || '',
+          telepon: user?.phone || '',
+          provinsi: 'DKI Jakarta',
+          kota: 'Jakarta Selatan',
+          kecamatan: '',
+          kode_pos: '',
+          alamat_lengkap: '',
+          is_default: 0,
+        });
         fetchAddresses();
       } else {
         toast.error(data.message);

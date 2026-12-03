@@ -38,7 +38,7 @@ export const StaticPage: React.FC = () => {
       />
 
       <Card className="p-8 sm:p-12 leading-relaxed text-brand-text-body text-sm sm:text-base whitespace-pre-line font-normal">
-        {page?.content}
+        {page?.content || 'Konten halaman belum tersedia.'}
       </Card>
     </div>
   );

@@ -22,6 +22,55 @@ export const OrderDetailPage: React.FC = () => {
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [isActionLoading, setIsActionLoading] = useState(false);
+
+  const handleCompleteOrder = async () => {
+    if (!order || !confirm('Apakah Anda yakin pesanan telah diterima dengan baik?')) return;
+    try {
+      setIsActionLoading(true);
+      const res = await fetch(`/api/customer/orders/${order.code}/complete`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast.success(data.message);
+        fetchDetail();
+      } else {
+        toast.error(data.message);
+      }
+    } catch {
+      toast.error('Gagal menyelesaikan pesanan');
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const handleCancelOrder = async () => {
+    if (!order || !confirm('Apakah Anda yakin ingin membatalkan pesanan ini?')) return;
+    try {
+      setIsActionLoading(true);
+      const res = await fetch(`/api/customer/orders/${order.code}/cancel`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ reason: 'Dibatalkan oleh pelanggan via detail pesanan' }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast.success(data.message);
+        fetchDetail();
+      } else {
+        toast.error(data.message);
+      }
+    } catch {
+      toast.error('Gagal membatalkan pesanan');
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
 
   const fetchDetail = async () => {
     try {
@@ -144,11 +193,24 @@ export const OrderDetailPage: React.FC = () => {
       </div>
 
       {/* TIMELINE PROGRESS */}
-      {order.status !== 'Dibatalkan' && (
+      {order.status !== 'Dibatalkan' && order.status !== 'Pembayaran Ditolak' && (
         <Card className="p-6 mb-8">
-          <h3 className="font-serif font-bold text-brand-text text-base mb-6">
-            Proses Pesanan
-          </h3>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+            <h3 className="font-serif font-bold text-brand-text text-base">
+              Proses Pesanan
+            </h3>
+            {order.status === 'Dikirim' && (
+              <Button
+                size="sm"
+                variant="gold"
+                isLoading={isActionLoading}
+                onClick={handleCompleteOrder}
+                icon={<CheckCircle className="w-4 h-4" />}
+              >
+                Pesanan Diterima
+              </Button>
+            )}
+          </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
             {steps.map((st, idx) => {
@@ -339,9 +401,19 @@ export const OrderDetailPage: React.FC = () => {
               Segera selesaikan pembayaran melalui <strong>{order.payment_method}</strong> dan unggah bukti agar pesanan dapat diproses.
             </p>
           </div>
-          <Link to={`/pesanan/${order.code}/pembayaran`} className="shrink-0">
-            <Button size="sm">Bayar Sekarang</Button>
-          </Link>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              disabled={isActionLoading}
+              onClick={handleCancelOrder}
+              className="px-4 py-2 text-xs font-semibold text-danger hover:bg-brand-coral-soft rounded-full transition-colors cursor-pointer disabled:opacity-50"
+            >
+              Batalkan Pesanan
+            </button>
+            <Link to={`/pesanan/${order.code}/pembayaran`}>
+              <Button size="sm">Bayar Sekarang</Button>
+            </Link>
+          </div>
         </Card>
       ) : null}
 
