@@ -14,17 +14,36 @@ import systemRoutes from './routes/system.routes.js';
 import { checkLicenseMiddleware } from './middlewares/license.middleware.js';
 import orderService from './services/order.service.js';
 
-dotenv.config();
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// CORS setup
+// Trust Railway / reverse proxy headers (required for express-rate-limit)
+app.set('trust proxy', 1);
+
+// CORS setup (supports localhost dev + comma-separated CLIENT_URL for Vercel production/preview)
+const allowedOrigins = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:3000',
+  ...(process.env.CLIENT_URL
+    ? process.env.CLIENT_URL.split(',').map((origin) => origin.trim().replace(/\/+$/, '')).filter(Boolean)
+    : []),
+];
+
 app.use(cors({
-  origin: ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:3000'],
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    const normalized = origin.replace(/\/+$/, '');
+    if (allowedOrigins.includes(normalized)) {
+      return callback(null, true);
+    }
+    return callback(new Error(`Origin ${origin} tidak diizinkan oleh CORS`));
+  },
   credentials: true,
 }));
 
