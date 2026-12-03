@@ -30,3 +30,11 @@ client/.vite/
 **/.env.*
 !.env.example
 !**/.env.example
+
+# Runtime user & admin uploads (keep banners & .gitkeep tracked)
+server/uploads/payments/*
+!server/uploads/payments/.gitkeep
+server/uploads/products/*
+!server/uploads/products/.gitkeep
+server/uploads/misc/*
+!server/uploads/misc/.gitkeep
