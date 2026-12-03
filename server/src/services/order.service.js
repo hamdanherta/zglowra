@@ -14,11 +14,16 @@ class OrderService {
   }
 
   /**
-   * Creates an order with database transaction and row-level locking to prevent negative stock
+   * Creates an order with database transaction and row-level locking to prevent negative stock.
+   * Requires paymentProof (proofPath) so no order can be created before payment proof is uploaded.
    */
-  async createOrder(userId, { items, addressSnapshot, courier, shippingCost, voucherCode, paymentMethod, note }) {
+  async createOrder(userId, { items, addressSnapshot, courier, shippingCost, voucherCode, paymentMethod, note, paymentProof }) {
     if (!items || items.length === 0) {
       throw new Error('Keranjang belanja kosong.');
+    }
+
+    if (!paymentProof || !paymentProof.proofPath) {
+      throw new Error('Bukti pembayaran wajib diunggah sebelum membuat pesanan.');
     }
 
     const connection = await pool.getConnection();
@@ -100,8 +105,9 @@ class OrderService {
       const shipCost = parseFloat(shippingCost || 0);
       const total = subtotal - discount + shipCost;
       const orderCode = this.generateOrderCode();
-      const resolvedPaymentMethod = paymentMethod || 'Transfer Bank';
+      const resolvedPaymentMethod = paymentMethod || 'Transfer Bank BRI';
       const isQris = String(resolvedPaymentMethod).toUpperCase().includes('QRIS');
+      const resolvedBank = String(paymentProof.bank || (isQris ? 'QRIS' : 'BRI')).trim();
 
       // Expired in 15 minutes for QRIS, 24 hours for Bank Transfer
       const expiredAt = new Date(Date.now() + (isQris ? 15 * 60 * 1000 : 24 * 60 * 60 * 1000));
@@ -110,7 +116,7 @@ class OrderService {
         INSERT INTO orders (
           code, user_id, address_snapshot, courier, shipping_cost, subtotal,
           discount, total, voucher_id, status, payment_method, note, expired_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Menunggu Pembayaran', ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Menunggu Verifikasi', ?, ?, ?)
       `, [
         orderCode,
         userId,
@@ -127,6 +133,12 @@ class OrderService {
       ]);
 
       const orderId = orderRes.insertId;
+
+      // Insert payment proof record atomically (status = 'pending', verified by Admin)
+      await connection.query(`
+        INSERT INTO payments (order_id, bank, amount, proof_path, status)
+        VALUES (?, ?, ?, ?, 'pending')
+      `, [orderId, resolvedBank, total, paymentProof.proofPath]);
 
       // Insert order items & log stock movement
       for (const oi of orderItemsToInsert) {
@@ -147,13 +159,13 @@ class OrderService {
         );
       }
 
-      // Log initial order status
+      // Log initial order status (Menunggu Verifikasi Admin)
       const initialLogNote = isQris
-        ? 'Pesanan dibuat dengan metode QRIS. Silakan selesaikan pembayaran dalam 15 menit.'
-        : 'Pesanan dibuat. Silakan lakukan pembayaran dalam 24 jam.';
+        ? `Pesanan dibuat beserta bukti pembayaran via ${resolvedBank}. Menunggu verifikasi Admin.`
+        : `Pesanan dibuat beserta bukti pembayaran transfer bank (${resolvedBank}). Menunggu verifikasi Admin.`;
       await connection.query(`
         INSERT INTO order_status_logs (order_id, status, note, user_id)
-        VALUES (?, 'Menunggu Pembayaran', ?, ?)
+        VALUES (?, 'Menunggu Verifikasi', ?, ?)
       `, [orderId, initialLogNote, userId]);
 
       await connection.commit();
@@ -161,11 +173,13 @@ class OrderService {
       return {
         id: orderId,
         code: orderCode,
+        status: 'Menunggu Verifikasi',
         subtotal,
         discount,
         shipping_cost: shipCost,
         total,
         payment_method: resolvedPaymentMethod,
+        proof_path: paymentProof.proofPath,
         expired_at: expiredAt,
       };
     } catch (err) {

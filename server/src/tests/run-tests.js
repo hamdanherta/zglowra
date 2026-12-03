@@ -23,8 +23,8 @@ async function runTests() {
     console.log('  -> PASSED: ImageService converted and generated 3 WebP variants:', imgRes);
     await imageService.delete([imgRes.path_original, imgRes.path_medium, imgRes.path_thumb]);
 
-    // 2. Stock locking & checkout test
-    console.log('[Test 2] Testing transactional order checkout and stock locking...');
+    // 2. Stock locking & checkout test (with mandatory payment proof)
+    console.log('[Test 2] Testing transactional order checkout, mandatory proof, and stock locking...');
     const [custRows] = await pool.query("SELECT id FROM users WHERE role = 'customer' LIMIT 1");
     const testCustomerId = custRows[0].id;
 
@@ -32,15 +32,36 @@ async function runTests() {
     const testProd = prodRows[0];
     const initialStock = testProd.stock;
 
+    // Must fail without payment proof
+    let rejectedWithoutProof = false;
+    try {
+      await orderService.createOrder(testCustomerId, {
+        items: [{ product_id: testProd.id, qty: 2 }],
+        addressSnapshot: { penerima: 'Tester', telepon: '0811111111', alamat_lengkap: 'Jl. Uji Coba' },
+        courier: 'J&T Express',
+        shippingCost: 14000,
+        paymentMethod: 'QRIS',
+      });
+    } catch {
+      rejectedWithoutProof = true;
+    }
+    if (!rejectedWithoutProof) {
+      throw new Error('Expected createOrder without paymentProof to be rejected!');
+    }
+
     const testOrder = await orderService.createOrder(testCustomerId, {
       items: [{ product_id: testProd.id, qty: 2 }],
       addressSnapshot: { penerima: 'Tester', telepon: '0811111111', alamat_lengkap: 'Jl. Uji Coba' },
       courier: 'J&T Express',
       shippingCost: 14000,
-      paymentMethod: 'Transfer Bank BCA',
+      paymentMethod: 'Transfer Bank BRI',
+      paymentProof: {
+        bank: 'BRI',
+        proofPath: '/uploads/payments/test-proof.webp',
+      },
     });
 
-    console.log(`  -> Order created: ${testOrder.code}, Total: Rp ${testOrder.total}`);
+    console.log(`  -> Order created: ${testOrder.code}, Total: Rp ${testOrder.total}, Status: ${testOrder.status}`);
 
     // Verify stock was decremented
     const [afterStockRows] = await pool.query('SELECT stock FROM products WHERE id = ?', [testProd.id]);
@@ -50,16 +71,10 @@ async function runTests() {
     }
     console.log(`  -> PASSED: Stock decremented correctly from ${initialStock} to ${afterStock}.`);
 
-    // 3. Payment submission & verification
-    console.log('[Test 3] Testing payment submission and approval...');
+    // 3. Payment verification by Admin
+    console.log('[Test 3] Testing admin verification of order created with proof...');
     const [adminRows] = await pool.query("SELECT id FROM users WHERE role = 'admin' LIMIT 1");
     const adminId = adminRows[0].id;
-
-    await paymentService.submitPayment(testOrder.id, testCustomerId, {
-      bank: 'BCA',
-      amount: testOrder.total,
-      proofPath: '/uploads/payments/test-proof.webp',
-    });
 
     const [orderBeforeApprove] = await pool.query('SELECT status FROM orders WHERE id = ?', [testOrder.id]);
     if (orderBeforeApprove[0].status !== 'Menunggu Verifikasi') {
@@ -71,7 +86,7 @@ async function runTests() {
     if (orderAfterApprove[0].status !== 'Diproses') {
       throw new Error(`Expected Diproses, got ${orderAfterApprove[0].status}`);
     }
-    console.log('  -> PASSED: Payment submitted and verified successfully to "Diproses".');
+    console.log('  -> PASSED: Order created with proof entered "Menunggu Verifikasi" and verified by Admin to "Diproses".');
 
     // 4. Supplier procurement & stock receipt
     console.log('[Test 4] Testing supplier purchase order and stock receipt...');

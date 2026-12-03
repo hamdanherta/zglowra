@@ -218,26 +218,74 @@ router.post('/wishlist/:productId', async (req, res) => {
 });
 
 // ================= ORDERS =================
-router.post('/orders', async (req, res) => {
+router.post('/orders', upload.single('proof'), async (req, res) => {
+  let storedProofVariants = null;
   try {
-    const { items, addressSnapshot, courier, shippingCost, voucherCode, paymentMethod, note } = req.body;
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: 'Bukti pembayaran wajib diunggah sebelum membuat pesanan.',
+      });
+    }
+
+    const allowedMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    if (req.file.mimetype && !allowedMimes.includes(req.file.mimetype.toLowerCase())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Format bukti pembayaran harus berupa gambar (JPG, PNG, atau WebP).',
+      });
+    }
+
+    let { items, addressSnapshot, courier, shippingCost, voucherCode, paymentMethod, bank, note } = req.body;
+
+    if (typeof items === 'string') {
+      try {
+        items = JSON.parse(items);
+      } catch {
+        return res.status(400).json({ success: false, message: 'Format daftar produk tidak valid.' });
+      }
+    }
+    if (typeof addressSnapshot === 'string') {
+      try {
+        addressSnapshot = JSON.parse(addressSnapshot);
+      } catch {
+        return res.status(400).json({ success: false, message: 'Format alamat pengiriman tidak valid.' });
+      }
+    }
+
+    // Convert & store payment proof as WebP
+    storedProofVariants = await imageService.store(req.file.buffer, 'payments');
+    const proofPath = storedProofVariants.path_medium || storedProofVariants.path_original;
 
     const result = await orderService.createOrder(req.user.id, {
       items,
       addressSnapshot,
       courier,
       shippingCost,
-      voucherCode,
+      voucherCode: voucherCode || null,
       paymentMethod,
-      note,
+      note: note || null,
+      paymentProof: {
+        bank: bank || (String(paymentMethod || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'BRI'),
+        proofPath,
+      },
     });
 
     return res.status(201).json({
       success: true,
-      message: 'Pesanan berhasil dibuat!',
+      message: 'Pesanan dan bukti pembayaran berhasil dikirim! Mohon menunggu verifikasi admin.',
       order: result,
     });
   } catch (err) {
+    if (storedProofVariants) {
+      try {
+        await imageService.delete([
+          storedProofVariants.path_original,
+          storedProofVariants.path_medium,
+          storedProofVariants.path_thumb,
+        ]);
+      } catch {}
+    }
     console.error('Order creation error:', err);
     return res.status(400).json({ success: false, message: err.message || 'Gagal membuat pesanan.' });
   }

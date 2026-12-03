@@ -235,66 +235,50 @@ export const CheckoutPage: React.FC = () => {
       return;
     }
 
+    if (!proofFile) {
+      toast.error('Unggah bukti pembayaran terlebih dahulu sebelum membuat pesanan.');
+      return;
+    }
+
     try {
       setIsSubmitting(true);
+      const bankLabel = isQrisSelected ? 'QRIS' : bankAccount.bank || 'BRI';
+      const formData = new FormData();
+      formData.append('proof', proofFile);
+      formData.append('items', JSON.stringify(cart.map((i) => ({ product_id: i.product_id, qty: i.qty }))));
+      formData.append(
+        'addressSnapshot',
+        JSON.stringify({
+          penerima: activeAddress.penerima,
+          telepon: activeAddress.telepon,
+          provinsi: activeAddress.provinsi,
+          kota: activeAddress.kota,
+          kecamatan: activeAddress.kecamatan,
+          kode_pos: activeAddress.kode_pos,
+          alamat_lengkap: activeAddress.alamat_lengkap,
+        })
+      );
+      formData.append('courier', selectedCourier ? `${selectedCourier.name} (${selectedCourier.etd})` : 'J&T Express');
+      formData.append('shippingCost', String(shippingCost));
+      if (appliedVoucher?.code) formData.append('voucherCode', appliedVoucher.code);
+      formData.append('paymentMethod', paymentMethod);
+      formData.append('bank', bankLabel);
+      if (orderNote) formData.append('note', orderNote);
+
       const res = await fetch('/api/customer/orders', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          items: cart.map((i) => ({ product_id: i.product_id, qty: i.qty })),
-          addressSnapshot: {
-            penerima: activeAddress.penerima,
-            telepon: activeAddress.telepon,
-            provinsi: activeAddress.provinsi,
-            kota: activeAddress.kota,
-            kecamatan: activeAddress.kecamatan,
-            kode_pos: activeAddress.kode_pos,
-            alamat_lengkap: activeAddress.alamat_lengkap,
-          },
-          courier: selectedCourier ? `${selectedCourier.name} (${selectedCourier.etd})` : 'J&T Express',
-          shippingCost,
-          voucherCode: appliedVoucher ? appliedVoucher.code : null,
-          paymentMethod,
-          note: orderNote || null,
-        }),
+        body: formData,
       });
 
       const data = await res.json();
       if (data.success && data.order) {
-        // Jika pelanggan sudah mengunggah bukti bayar di dalam modal, langsung kirim ke Admin!
-        if (proofFile) {
-          const payForm = new FormData();
-          payForm.append('proof', proofFile);
-          const bankLabel = isQrisSelected ? 'QRIS' : bankAccount.bank || 'BRI';
-          payForm.append('bank', bankLabel);
-          payForm.append('amount', String(data.order.total));
-
-          const payRes = await fetch(`/api/customer/orders/${data.order.code}/payment`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${token}` },
-            body: payForm,
-          });
-          const payData = await payRes.json();
-
-          setPaymentModalOpen(false);
-          await clearCart();
-          if (payData.success) {
-            toast.success('Pesanan & bukti pembayaran berhasil dikirim ke Admin!');
-            navigate(`/akun/pesanan/${data.order.code}`);
-          } else {
-            toast.error(payData.message || 'Pesanan dibuat, silakan unggah ulang bukti pembayaran.');
-            navigate(`/pesanan/${data.order.code}/pembayaran`);
-          }
-          return;
-        }
-
         setPaymentModalOpen(false);
-        toast.success('Pesanan berhasil dibuat!');
         await clearCart();
-        navigate(`/pesanan/${data.order.code}/pembayaran`);
+        toast.success(data.message || 'Pesanan & bukti pembayaran berhasil dikirim ke Admin!');
+        navigate(`/akun/pesanan/${data.order.code}`);
       } else {
         toast.error(data.message || 'Gagal membuat pesanan');
       }
@@ -797,7 +781,8 @@ export const CheckoutPage: React.FC = () => {
               htmlFor="modal-payment-proof"
               className="block text-[11px] font-bold uppercase tracking-wider text-brand-text-body mb-2"
             >
-              Unggah Bukti Pembayaran (Langsung Masuk Verifikasi Admin)
+              Unggah Bukti Pembayaran <span className="text-[#C5221F]">*</span>{' '}
+              <span className="normal-case font-semibold text-brand-text">(Wajib sebelum buat pesanan)</span>
             </label>
 
             {proofPreviewUrl ? (
@@ -828,7 +813,7 @@ export const CheckoutPage: React.FC = () => {
                 </button>
               </div>
             ) : (
-              <div className="relative bg-brand-soft hover:bg-brand-coral-soft/40 rounded-2xl p-4 text-center transition-colors cursor-pointer">
+              <div className="relative bg-brand-soft hover:bg-brand-coral-soft/40 border border-dashed border-brand-text/30 rounded-2xl p-4 text-center transition-colors cursor-pointer">
                 <input
                   id="modal-payment-proof"
                   type="file"
@@ -847,14 +832,23 @@ export const CheckoutPage: React.FC = () => {
                         ? 'Pilih Screenshot Bukti Bayar QRIS'
                         : 'Pilih Foto / Screenshot Bukti Transfer BRI'}
                     </p>
-                    <p className="text-[11px] text-brand-text-body/60">
-                      JPG, PNG, atau WebP (maks. 10 MB). Opsional, bisa juga diunggah setelah buat pesanan.
+                    <p className="text-[11px] text-brand-text-body/70">
+                      JPG, PNG, atau WebP (maks. 10 MB). Wajib diunggah terlebih dahulu agar pesanan dapat dibuat.
                     </p>
                   </div>
                 </div>
               </div>
             )}
           </div>
+
+          {!proofFile && !isTimerExpired && (
+            <p
+              data-testid="payment-proof-required-hint"
+              className="text-[11px] font-semibold text-[#B06000] bg-[#FEF7E0] px-3.5 py-2.5 rounded-xl"
+            >
+              Silakan selesaikan pembayaran dan unggah bukti pembayaran terlebih dahulu agar tombol buat pesanan aktif.
+            </p>
+          )}
 
           {/* Modal Action Footer */}
           <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
@@ -871,9 +865,10 @@ export const CheckoutPage: React.FC = () => {
             <Button
               type="button"
               size="md"
+              data-testid="confirm-checkout-btn"
               onClick={handleConfirmCheckout}
               isLoading={isSubmitting}
-              disabled={isTimerExpired}
+              disabled={isTimerExpired || !proofFile}
               className="w-full sm:flex-1"
               icon={<CheckCircle className="w-4 h-4" />}
             >
@@ -881,7 +876,7 @@ export const CheckoutPage: React.FC = () => {
                 ? isQrisSelected
                   ? 'Konfirmasi QRIS & Buat Pesanan'
                   : 'Konfirmasi Transfer & Buat Pesanan'
-                : 'Buat Pesanan Sekarang'}
+                : 'Unggah Bukti Bayar untuk Buat Pesanan'}
             </Button>
           </div>
 
