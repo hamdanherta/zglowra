@@ -13,6 +13,9 @@ import supplierRoutes from './routes/supplier.routes.js';
 import systemRoutes from './routes/system.routes.js';
 import { checkLicenseMiddleware } from './middlewares/license.middleware.js';
 import orderService from './services/order.service.js';
+import pool from './database/db.js';
+import { runMigration } from './database/migrate.js';
+import { runSeeder } from './database/seed.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,26 +28,33 @@ const PORT = process.env.PORT || 5000;
 // Trust Railway / reverse proxy headers (required for express-rate-limit)
 app.set('trust proxy', 1);
 
-// CORS setup (supports localhost dev + comma-separated CLIENT_URL for Vercel production/preview)
+// CORS setup (supports localhost dev, comma-separated CLIENT_URL, and *.vercel.app)
+const configuredOrigins = process.env.CLIENT_URL
+  ? process.env.CLIENT_URL.split(',').map((origin) => origin.trim().replace(/\/+$/, '')).filter(Boolean)
+  : [];
+
 const allowedOrigins = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
   'http://localhost:3000',
-  ...(process.env.CLIENT_URL
-    ? process.env.CLIENT_URL.split(',').map((origin) => origin.trim().replace(/\/+$/, '')).filter(Boolean)
-    : []),
+  ...configuredOrigins,
 ];
 
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin) return callback(null, true);
     const normalized = origin.replace(/\/+$/, '');
-    if (allowedOrigins.includes(normalized)) {
+    if (
+      configuredOrigins.includes('*') ||
+      allowedOrigins.includes(normalized) ||
+      /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(normalized)
+    ) {
       return callback(null, true);
     }
     return callback(new Error(`Origin ${origin} tidak diizinkan oleh CORS`));
   },
   credentials: true,
+  exposedHeaders: ['Content-Disposition'],
 }));
 
 app.use(express.json({ limit: '20mb' }));
@@ -95,9 +105,30 @@ app.use((err, req, res, next) => {
   });
 });
 
+// Auto-migrate & auto-seed once if starting against a brand-new empty database (e.g. Railway MySQL)
+async function bootstrapDatabase(maxRetries = 5) {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      await runMigration();
+      const [rows] = await pool.query('SELECT COUNT(*) as total FROM users');
+      if ((rows[0]?.total || 0) === 0) {
+        console.log('[ZGlowra Bootstrap] Database kosong terdeteksi, menjalankan seed awal otomatis...');
+        await runSeeder();
+      }
+      await orderService.cancelExpiredOrders();
+      console.log('[ZGlowra Bootstrap] Database siap digunakan.');
+      return;
+    } catch (err) {
+      console.error(`[ZGlowra Bootstrap] Percobaan ${attempt}/${maxRetries} gagal:`, err.message);
+      if (attempt < maxRetries) {
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+      }
+    }
+  }
+}
+
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`[ZGlowra Backend] Server berjalan di http://localhost:${PORT}`);
-  // Run initial expire check on startup
-  orderService.cancelExpiredOrders().catch(() => {});
+  bootstrapDatabase();
 });
 
