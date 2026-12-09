@@ -111,7 +111,7 @@ export const HomePage: React.FC = () => {
                 loading="eager"
                 decoding="async"
                 {...({ fetchpriority: 'high' } as Record<string, string>)}
-                className="w-full max-w-[340px] sm:max-w-[400px] lg:max-w-[440px] h-auto object-contain select-none drop-shadow-[0_18px_32px_rgba(176,75,78,0.16)]"
+                className="w-full max-w-[260px] sm:max-w-[310px] lg:max-w-[350px] h-auto object-contain select-none drop-shadow-[0_18px_32px_rgba(176,75,78,0.16)]"
                 onError={(e) => {
                   e.currentTarget.src = '/logo.png';
                 }}

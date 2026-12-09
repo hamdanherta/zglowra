@@ -141,8 +141,35 @@ export const LoginPage: React.FC = () => {
   return (
     <div className="min-h-[80vh] flex items-center justify-center py-10 px-4 sm:px-6 lg:px-8">
       <div className="w-full max-w-4xl bg-white rounded-card shadow-card-hover overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+        {/* Mobile Brand + Hero Visual Header */}
+        <div className="flex lg:hidden items-center justify-between gap-4 bg-gradient-to-br from-brand-coral-soft to-brand-soft px-6 py-5">
+          <div className="min-w-0">
+            <Link to="/" className="inline-flex items-center gap-2 mb-2">
+              <img src="/logo.png" alt="Logo ZGlowra" width={32} height={32} className="w-8 h-8 rounded-xl" />
+              <span className="font-serif text-lg font-bold text-brand-text">
+                <span className="text-brand-gold">Z</span>Glowra
+              </span>
+            </Link>
+            <p className="font-serif text-base font-bold text-brand-text leading-snug tracking-tight">
+              Kemewahan Perawatan Kulit Alami
+            </p>
+            <p className="text-[11px] text-brand-text-body/80 mt-1">
+              Terdaftar Resmi BPOM RI.
+            </p>
+          </div>
+          <img
+            src="/hero-welcome.webp"
+            alt="Koleksi Perawatan Kulit Zfree Glow"
+            width={849}
+            height={1024}
+            loading="eager"
+            decoding="async"
+            className="w-24 sm:w-28 h-auto object-contain shrink-0 select-none drop-shadow-[0_10px_18px_rgba(176,75,78,0.18)]"
+          />
+        </div>
+
         {/* Left Visual Column (Desktop) */}
-        <div className="hidden lg:flex lg:col-span-5 bg-gradient-to-br from-brand-coral-soft to-brand-soft p-10 flex-col justify-between text-left">
+        <div className="hidden lg:flex lg:col-span-5 bg-gradient-to-br from-brand-coral-soft to-brand-soft p-9 flex-col justify-between text-left">
           <Link to="/" className="flex items-center gap-3">
             <img src="/logo.png" alt="Logo ZGlowra" width={40} height={40} className="w-10 h-10 rounded-xl" />
             <span className="font-serif text-2xl font-bold text-brand-text">
@@ -150,17 +177,29 @@ export const LoginPage: React.FC = () => {
             </span>
           </Link>
 
+          <div className="flex justify-center my-4">
+            <img
+              src="/hero-welcome.webp"
+              alt="Koleksi Perawatan Kulit Zfree Glow"
+              width={849}
+              height={1024}
+              loading="eager"
+              decoding="async"
+              className="w-full max-w-[215px] h-auto object-contain select-none drop-shadow-[0_14px_24px_rgba(176,75,78,0.18)]"
+            />
+          </div>
+
           <div>
-            <h2 className="font-serif text-3xl font-bold text-brand-text leading-snug tracking-tight">
+            <h2 className="font-serif text-2xl font-bold text-brand-text leading-snug tracking-tight">
               Kemewahan Perawatan Kulit Alami
             </h2>
-            <div className="w-12 h-1 bg-brand-gold rounded-full my-3" />
+            <div className="w-12 h-1 bg-brand-gold rounded-full my-2.5" />
             <p className="text-xs text-brand-text-body leading-relaxed">
               Masuk ke akun Anda untuk mengelola pesanan, melihat status pengiriman, serta menikmati konsultasi kulit resmi dari Zfree Glow.
             </p>
           </div>
 
-          <p className="text-[11px] text-brand-text-body/70">
+          <p className="text-[11px] text-brand-text-body/70 mt-4">
             &copy; 2026 ZGlowra. Terdaftar Resmi BPOM RI.
           </p>
         </div>
