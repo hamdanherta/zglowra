@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Clock, CheckCircle, Truck, Package, Star, AlertCircle, FileText } from 'lucide-react';
+import { ArrowLeft, Clock, CheckCircle, Truck, Package, Star, AlertCircle, FileText, CreditCard, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { openMidtransSnap } from '../lib/midtrans';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import { StatusBadge } from '../components/ui/Badge';
@@ -23,6 +24,63 @@ export const OrderDetailPage: React.FC = () => {
   const [comment, setComment] = useState('');
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [isActionLoading, setIsActionLoading] = useState(false);
+  const [isSyncingMidtrans, setIsSyncingMidtrans] = useState(false);
+
+  const handleSyncMidtrans = async (silent = false) => {
+    if (!order) return;
+    try {
+      setIsSyncingMidtrans(true);
+      const res = await fetch(`/api/customer/orders/${order.code}/midtrans/sync`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success) {
+        if (!silent) toast.success(data.message || 'Status pembayaran berhasil diperiksa.');
+        await fetchDetail();
+      } else if (!silent) {
+        toast.error(data.message || 'Gagal memeriksa status pembayaran.');
+      }
+    } catch {
+      if (!silent) toast.error('Gagal memeriksa status pembayaran Midtrans.');
+    } finally {
+      setIsSyncingMidtrans(false);
+    }
+  };
+
+  const handlePayWithMidtrans = async () => {
+    if (!order?.snap_token) {
+      toast.error('Token pembayaran Midtrans tidak tersedia untuk pesanan ini.');
+      return;
+    }
+    try {
+      setIsActionLoading(true);
+      await openMidtransSnap(
+        order.snap_token,
+        {
+          onSuccess: async () => {
+            await handleSyncMidtrans(true);
+            toast.success('Pembayaran Midtrans berhasil terkonfirmasi!');
+          },
+          onPending: async () => {
+            await handleSyncMidtrans(true);
+            toast.info('Menunggu penyelesaian pembayaran Anda.');
+          },
+          onError: () => {
+            toast.error('Pembayaran Midtrans gagal. Silakan coba lagi.');
+          },
+          onClose: () => {
+            handleSyncMidtrans(true);
+          },
+        },
+        order.snap_redirect_url
+      );
+    } catch (err: any) {
+      toast.error(err?.message || 'Gagal membuka popup Midtrans.');
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
 
   const handleCompleteOrder = async () => {
     if (!order || !confirm('Apakah Anda yakin pesanan telah diterima dengan baik?')) return;
@@ -362,8 +420,62 @@ export const OrderDetailPage: React.FC = () => {
         </Card>
       </div>
 
-      {/* PAYMENT PROOF STATUS */}
-      {order.payment ? (
+      {/* PAYMENT PROOF / MIDTRANS STATUS */}
+      {String(order.payment_method || '').toUpperCase().includes('MIDTRANS') && order.status === 'Menunggu Pembayaran' ? (
+        <Card className="p-6 mb-8 bg-brand-soft space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="text-xs text-brand-text-body space-y-1">
+              <p className="font-bold text-brand-text text-sm flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-brand-gold" aria-hidden="true" />
+                Menunggu Pembayaran Midtrans
+              </p>
+              <p>
+                Klik <strong>Lanjutkan Pembayaran</strong> untuk membuka popup Midtrans Snap (VA, QRIS, E-Wallet, atau Kartu). Jika Anda sudah membayar lewat Simulator Sandbox, klik <strong>Cek Status Pembayaran</strong>.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                isLoading={isSyncingMidtrans}
+                onClick={() => handleSyncMidtrans(false)}
+                icon={<RefreshCw className="w-3.5 h-3.5" />}
+              >
+                Cek Status
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                isLoading={isActionLoading}
+                onClick={handlePayWithMidtrans}
+              >
+                Lanjutkan Pembayaran
+              </Button>
+              <button
+                type="button"
+                disabled={isActionLoading}
+                onClick={handleCancelOrder}
+                className="px-4 py-2 min-h-[40px] text-xs font-semibold text-danger hover:bg-brand-coral-soft rounded-full transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Batalkan
+              </button>
+            </div>
+          </div>
+        </Card>
+      ) : order.payment && !order.payment.proof_path ? (
+        <Card className="p-6 mb-8">
+          <h3 className="font-serif font-bold text-brand-text text-base mb-4">
+            Detail Pembayaran Otomatis Midtrans
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-brand-text-body bg-brand-soft p-4 rounded-2xl">
+            <p>Channel Pembayaran: <strong className="text-brand-text">{order.payment.bank}</strong></p>
+            <p>Nominal Bayar: <strong className="text-brand-text">Rp {parseFloat(order.payment.amount).toLocaleString('id-ID')}</strong></p>
+            <p>Status Midtrans: <strong className="uppercase text-brand-text">{order.payment.midtrans_transaction_status || order.payment.status}</strong></p>
+            <p>ID Transaksi: <strong className="font-mono text-brand-text">{order.payment.midtrans_transaction_id || '-'}</strong></p>
+          </div>
+        </Card>
+      ) : order.payment ? (
         <Card className="p-6 mb-8">
           <h3 className="font-serif font-bold text-brand-text text-base mb-4">
             Bukti Pembayaran yang Diunggah

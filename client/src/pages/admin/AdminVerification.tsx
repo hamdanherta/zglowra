@@ -15,6 +15,7 @@ const STATUS_TABS = [
 
 const METHOD_FILTERS = [
   { key: 'all', label: 'Semua Metode' },
+  { key: 'Midtrans', label: 'Midtrans' },
   { key: 'QRIS', label: 'QRIS' },
   { key: 'Transfer', label: 'Transfer Bank' },
 ];
@@ -234,25 +235,40 @@ export const AdminVerification: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* Proof Image Click to preview */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPreviewImg(p.proof_path);
-                      setImageModalOpen(true);
-                    }}
-                    className="relative w-full aspect-video rounded-2xl bg-brand-soft overflow-hidden mb-4 cursor-pointer group flex items-center justify-center"
-                  >
-                    <img
-                      src={p.proof_path}
-                      alt={`Bukti Pembayaran ${p.order_code}`}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                    />
-                    <div className="absolute inset-0 bg-brand-text-body/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white text-xs font-bold gap-1.5">
-                      <Eye className="w-4 h-4" aria-hidden="true" />
-                      Lihat Bukti Utuh
+                  {/* Proof Image or Midtrans Gateway Box */}
+                  {p.proof_path ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewImg(p.proof_path);
+                        setImageModalOpen(true);
+                      }}
+                      className="relative w-full aspect-video rounded-2xl bg-brand-soft overflow-hidden mb-4 cursor-pointer group flex items-center justify-center"
+                    >
+                      <img
+                        src={p.proof_path}
+                        alt={`Bukti Pembayaran ${p.order_code}`}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                      />
+                      <div className="absolute inset-0 bg-brand-text-body/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white text-xs font-bold gap-1.5">
+                        <Eye className="w-4 h-4" aria-hidden="true" />
+                        Lihat Bukti Utuh
+                      </div>
+                    </button>
+                  ) : (
+                    <div className="w-full rounded-2xl bg-brand-soft p-4 mb-4 space-y-1 text-xs text-brand-text-body">
+                      <p className="font-bold text-brand-text">Verifikasi Otomatis Midtrans</p>
+                      <p>
+                        Status Gateway:{' '}
+                        <strong className="uppercase text-brand-text">
+                          {p.midtrans_transaction_status || p.status}
+                        </strong>
+                      </p>
+                      <p className="font-mono text-[11px] break-all">
+                        ID: {p.midtrans_transaction_id || 'Menunggu pemilihan metode'}
+                      </p>
                     </div>
-                  </button>
+                  )}
 
                   <div className="space-y-1.5 text-xs text-brand-text-body">
                     <p>

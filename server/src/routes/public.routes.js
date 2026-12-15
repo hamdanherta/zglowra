@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import pool from '../database/db.js';
+import midtransService from '../services/midtrans.service.js';
 
 const router = Router();
 
@@ -324,6 +325,33 @@ router.post('/vouchers/check', async (req, res) => {
   } catch (err) {
     console.error('Voucher check error:', err);
     return res.status(500).json({ success: false, message: 'Gagal memvalidasi voucher.' });
+  }
+});
+
+// Midtrans Public Config (clientKey & snapUrl only, never serverKey)
+router.get('/payments/midtrans/config', (req, res) => {
+  return res.json({
+    success: true,
+    midtrans: midtransService.getPublicConfig(),
+  });
+});
+
+// Midtrans HTTP Notification Webhook (register this URL in Midtrans Dashboard -> Settings -> Configuration)
+router.post('/payments/midtrans/notification', async (req, res) => {
+  try {
+    const payload = req.body || {};
+    const valid = midtransService.verifySignature(payload);
+    if (!valid) {
+      console.warn('[Midtrans Webhook] Invalid signature for order:', payload.order_id);
+      return res.status(403).json({ success: false, message: 'Invalid signature key.' });
+    }
+
+    const result = await midtransService.applyMidtransStatus(payload);
+    console.log('[Midtrans Webhook] Processed:', result);
+    return res.status(200).json({ success: true, received: true, result });
+  } catch (err) {
+    console.error('[Midtrans Webhook] Error:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Webhook processing failed.' });
   }
 });
 

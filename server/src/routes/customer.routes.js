@@ -4,6 +4,7 @@ import pool from '../database/db.js';
 import { authenticateToken } from '../middlewares/auth.middleware.js';
 import orderService from '../services/order.service.js';
 import paymentService from '../services/payment.service.js';
+import midtransService from '../services/midtrans.service.js';
 import imageService from '../services/image.service.js';
 import consultationService from '../services/consultation.service.js';
 
@@ -221,22 +222,8 @@ router.post('/wishlist/:productId', async (req, res) => {
 router.post('/orders', upload.single('proof'), async (req, res) => {
   let storedProofVariants = null;
   try {
-    if (!req.file) {
-      return res.status(400).json({
-        success: false,
-        message: 'Bukti pembayaran wajib diunggah sebelum membuat pesanan.',
-      });
-    }
-
-    const allowedMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-    if (req.file.mimetype && !allowedMimes.includes(req.file.mimetype.toLowerCase())) {
-      return res.status(400).json({
-        success: false,
-        message: 'Format bukti pembayaran harus berupa gambar (JPG, PNG, atau WebP).',
-      });
-    }
-
     let { items, addressSnapshot, courier, shippingCost, voucherCode, paymentMethod, bank, note } = req.body;
+    const isMidtrans = String(paymentMethod || '').toUpperCase().includes('MIDTRANS');
 
     if (typeof items === 'string') {
       try {
@@ -251,6 +238,42 @@ router.post('/orders', upload.single('proof'), async (req, res) => {
       } catch {
         return res.status(400).json({ success: false, message: 'Format alamat pengiriman tidak valid.' });
       }
+    }
+
+    if (isMidtrans) {
+      const result = await orderService.createOrder(req.user.id, {
+        items,
+        addressSnapshot,
+        courier,
+        shippingCost,
+        voucherCode: voucherCode || null,
+        paymentMethod: 'Midtrans',
+        note: note || null,
+        user: req.user,
+      });
+
+      return res.status(201).json({
+        success: true,
+        message: 'Pesanan berhasil dibuat! Silakan selesaikan pembayaran melalui popup Midtrans.',
+        order: result,
+        snap_token: result.snap_token,
+        redirect_url: result.snap_redirect_url,
+      });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: 'Bukti pembayaran wajib diunggah sebelum membuat pesanan.',
+      });
+    }
+
+    const allowedMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    if (req.file.mimetype && !allowedMimes.includes(req.file.mimetype.toLowerCase())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Format bukti pembayaran harus berupa gambar (JPG, PNG, atau WebP).',
+      });
     }
 
     // Convert & store payment proof as WebP
@@ -288,6 +311,36 @@ router.post('/orders', upload.single('proof'), async (req, res) => {
     }
     console.error('Order creation error:', err);
     return res.status(400).json({ success: false, message: err.message || 'Gagal membuat pesanan.' });
+  }
+});
+
+// Sync Midtrans Payment Status (useful right after Snap popup closes or on localhost without webhook tunnel)
+router.post('/orders/:code/midtrans/sync', async (req, res) => {
+  try {
+    const { code } = req.params;
+    const [orders] = await pool.query(
+      'SELECT id, code, status FROM orders WHERE code = ? AND user_id = ?',
+      [code, req.user.id]
+    );
+    if (orders.length === 0) {
+      return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan.' });
+    }
+
+    const syncResult = await midtransService.syncOrderStatus(code);
+    const [updatedOrders] = await pool.query('SELECT status, paid_at, payment_method FROM orders WHERE id = ?', [orders[0].id]);
+
+    return res.json({
+      success: true,
+      sync: syncResult,
+      order_status: updatedOrders[0]?.status || orders[0].status,
+      message:
+        updatedOrders[0]?.status === 'Diproses'
+          ? 'Pembayaran Midtrans terkonfirmasi! Pesanan Anda sedang diproses.'
+          : syncResult.message || 'Status pembayaran telah diperiksa.',
+    });
+  } catch (err) {
+    console.error('Midtrans sync error:', err);
+    return res.status(400).json({ success: false, message: err.message || 'Gagal memeriksa status pembayaran Midtrans.' });
   }
 });
 

@@ -18,9 +18,11 @@ import {
   CheckCircle,
   Landmark,
   MessageCircle,
+  Wallet,
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
+import { fetchMidtransConfig, openMidtransSnap, type MidtransPublicConfig } from '../lib/midtrans';
 import Button from '../components/ui/Button';
 import Card from '../components/ui/Card';
 import Input from '../components/ui/Input';
@@ -56,7 +58,8 @@ export const CheckoutPage: React.FC = () => {
   const [selectedCourier, setSelectedCourier] = useState<any>(null);
   const [bankAccount, setBankAccount] = useState(DEFAULT_BRI_ACCOUNT);
   const [storeWhatsapp, setStoreWhatsapp] = useState('628139746331');
-  const [paymentMethod, setPaymentMethod] = useState('QRIS');
+  const [paymentMethod, setPaymentMethod] = useState('Midtrans');
+  const [midtransConfig, setMidtransConfig] = useState<MidtransPublicConfig | null>(null);
   const [orderNote, setOrderNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -118,6 +121,11 @@ export const CheckoutPage: React.FC = () => {
           }
         }
       });
+
+    // Load Midtrans public config (Sandbox / Production)
+    fetchMidtransConfig()
+      .then((cfg) => setMidtransConfig(cfg))
+      .catch(() => setMidtransConfig(null));
   }, [token, navigate, user]);
 
   // Countdown timer ONLY ticks while Payment Modal is open
@@ -141,7 +149,7 @@ export const CheckoutPage: React.FC = () => {
     };
   }, [proofPreviewUrl]);
 
-  const handleOpenPaymentModal = () => {
+  const handleProceedPayment = async () => {
     if (!selectedAddressId) {
       toast.error('Silakan pilih atau tambahkan alamat pengiriman terlebih dahulu.');
       return;
@@ -151,8 +159,99 @@ export const CheckoutPage: React.FC = () => {
       toast.error('Alamat tidak valid.');
       return;
     }
+
+    if (paymentMethod === 'Midtrans') {
+      await handleMidtransCheckout(activeAddress);
+      return;
+    }
+
     setModalTimeLeft(PAYMENT_MODAL_DURATION_SECONDS);
     setPaymentModalOpen(true);
+  };
+
+  const syncMidtransStatus = async (orderCode: string) => {
+    try {
+      const res = await fetch(`/api/customer/orders/${orderCode}/midtrans/sync`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return await res.json();
+    } catch {
+      return null;
+    }
+  };
+
+  const handleMidtransCheckout = async (activeAddress: any) => {
+    if (midtransConfig && !midtransConfig.configured) {
+      toast.error('Kunci Midtrans Sandbox belum diisi di server/.env. Hubungi admin atau pilih metode manual.');
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+      const res = await fetch('/api/customer/orders', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          items: cart.map((i) => ({ product_id: i.product_id, qty: i.qty })),
+          addressSnapshot: {
+            penerima: activeAddress.penerima,
+            telepon: activeAddress.telepon,
+            provinsi: activeAddress.provinsi,
+            kota: activeAddress.kota,
+            kecamatan: activeAddress.kecamatan,
+            kode_pos: activeAddress.kode_pos,
+            alamat_lengkap: activeAddress.alamat_lengkap,
+          },
+          courier: selectedCourier ? `${selectedCourier.name} (${selectedCourier.etd})` : 'J&T Express',
+          shippingCost,
+          voucherCode: appliedVoucher?.code || null,
+          paymentMethod: 'Midtrans',
+          note: orderNote || null,
+        }),
+      });
+
+      const data = await res.json();
+      if (!data.success || !data.order || !data.snap_token) {
+        toast.error(data.message || 'Gagal memulai transaksi Midtrans.');
+        return;
+      }
+
+      const createdOrderCode = data.order.code;
+      await clearCart();
+
+      await openMidtransSnap(
+        data.snap_token,
+        {
+          onSuccess: async () => {
+            await syncMidtransStatus(createdOrderCode);
+            toast.success('Pembayaran Midtrans berhasil terkonfirmasi!');
+            navigate(`/akun/pesanan/${createdOrderCode}`);
+          },
+          onPending: async () => {
+            await syncMidtransStatus(createdOrderCode);
+            toast.info('Tagihan pembayaran telah dibuat. Selesaikan pembayaran sesuai instruksi.');
+            navigate(`/akun/pesanan/${createdOrderCode}`);
+          },
+          onError: () => {
+            toast.error('Pembayaran Midtrans gagal. Anda dapat mencoba lagi dari halaman detail pesanan.');
+            navigate(`/akun/pesanan/${createdOrderCode}`);
+          },
+          onClose: () => {
+            toast.warning('Popup Midtrans ditutup. Anda dapat melanjutkan pembayaran di halaman detail pesanan.');
+            navigate(`/akun/pesanan/${createdOrderCode}`);
+          },
+        },
+        data.redirect_url
+      );
+    } catch (err: any) {
+      toast.error(err?.message || 'Gagal membuka popup pembayaran Midtrans.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleRefreshTimer = () => {
@@ -218,6 +317,7 @@ export const CheckoutPage: React.FC = () => {
   const discountAmount = appliedVoucher ? parseFloat(appliedVoucher.discount) : 0;
   const shippingCost = selectedCourier ? parseFloat(selectedCourier.cost) : 15000;
   const finalTotal = Math.max(0, subtotal - discountAmount + shippingCost);
+  const isMidtransSelected = paymentMethod === 'Midtrans';
   const isQrisSelected = paymentMethod === 'QRIS';
   const isTimerExpired = paymentModalOpen && modalTimeLeft <= 0;
   const isTimerWarning = paymentModalOpen && modalTimeLeft > 0 && modalTimeLeft <= 120;
@@ -414,6 +514,45 @@ export const CheckoutPage: React.FC = () => {
             </h2>
 
             <div className="space-y-3">
+              {/* Midtrans Automatic Payment Option */}
+              <label
+                className={`flex items-center justify-between p-4 rounded-2xl cursor-pointer transition-all ${
+                  isMidtransSelected
+                    ? 'bg-brand-coral-soft shadow-[0_0_0_3px_rgba(221,105,91,0.4)]'
+                    : 'bg-brand-soft hover:bg-[#fedbd7]/50'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="Midtrans"
+                    checked={isMidtransSelected}
+                    onChange={(e) => {
+                      setPaymentMethod(e.target.value);
+                      handleRemoveProof();
+                    }}
+                    className="accent-brand-text cursor-pointer"
+                  />
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-white text-brand-text flex items-center justify-center shadow-sm shrink-0">
+                      <Wallet className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div>
+                      <span className="text-sm font-bold text-brand-text-body block">
+                        Pembayaran Otomatis (Midtrans {midtransConfig?.isProduction ? '' : 'Sandbox'})
+                      </span>
+                      <span className="text-[11px] text-brand-text-body/70">
+                        Virtual Account (BCA, BRI, BNI, Mandiri), QRIS, GoPay, ShopeePay &amp; Kartu tanpa unggah bukti
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[11px] font-bold bg-white text-brand-text px-3 py-1 rounded-full shrink-0 shadow-sm">
+                  Otomatis
+                </span>
+              </label>
+
               {/* QRIS Option */}
               <label
                 className={`flex items-center justify-between p-4 rounded-2xl cursor-pointer transition-all ${
@@ -493,13 +632,28 @@ export const CheckoutPage: React.FC = () => {
               </label>
             </div>
 
-            <div className="mt-4 p-3 bg-brand-soft rounded-xl text-xs text-brand-text-body/75 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-brand-gold shrink-0" aria-hidden="true" />
-              <span>
-                Kode QRIS atau nomor rekening beserta timer pembayaran akan ditampilkan setelah Anda menekan tombol{' '}
-                <strong>Lanjut Pembayaran</strong>.
-              </span>
-            </div>
+            {isMidtransSelected && midtransConfig && !midtransConfig.configured ? (
+              <div className="mt-4 p-3.5 bg-[#FEF7E0] text-[#B06000] rounded-xl text-xs font-medium leading-relaxed">
+                Kunci Midtrans Sandbox (<code>MIDTRANS_SERVER_KEY</code> &amp; <code>MIDTRANS_CLIENT_KEY</code>) belum diisi di <code>server/.env</code>. Tempel kunci dari Dashboard Midtrans Sandbox lalu restart server untuk mengaktifkan popup Midtrans.
+              </div>
+            ) : (
+              <div className="mt-4 p-3 bg-brand-soft rounded-xl text-xs text-brand-text-body/75 flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-brand-gold shrink-0" aria-hidden="true" />
+                <span>
+                  {isMidtransSelected ? (
+                    <>
+                      Popup Midtrans Snap akan terbuka langsung setelah Anda menekan{' '}
+                      <strong>Bayar dengan Midtrans</strong>, dan status pesanan otomatis terverifikasi.
+                    </>
+                  ) : (
+                    <>
+                      Kode QRIS atau nomor rekening beserta timer pembayaran akan ditampilkan setelah Anda menekan tombol{' '}
+                      <strong>Lanjut Pembayaran</strong>.
+                    </>
+                  )}
+                </span>
+              </div>
+            )}
           </Card>
 
           {/* 4. Catatan Pesanan */}
@@ -571,12 +725,13 @@ export const CheckoutPage: React.FC = () => {
             </div>
 
             <Button
-              onClick={handleOpenPaymentModal}
+              onClick={handleProceedPayment}
               size="lg"
+              isLoading={isSubmitting}
               className="w-full mt-6"
               icon={<ArrowRight className="w-4 h-4" />}
             >
-              Lanjut Pembayaran
+              {isMidtransSelected ? 'Bayar dengan Midtrans' : 'Lanjut Pembayaran'}
             </Button>
           </Card>
         </div>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Eye, Search, Truck, CheckCircle, XCircle, QrCode, CreditCard } from 'lucide-react';
+import { Eye, Search, Truck, CheckCircle, XCircle, QrCode, CreditCard, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -22,6 +22,30 @@ export const AdminOrders: React.FC = () => {
   const [trackingNumber, setTrackingNumber] = useState('');
   const [statusNote, setStatusNote] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
+  const [isSyncingMidtrans, setIsSyncingMidtrans] = useState(false);
+
+  const handleSyncAdminMidtrans = async () => {
+    if (!selectedOrder) return;
+    try {
+      setIsSyncingMidtrans(true);
+      const res = await fetch(`/api/admin/orders/${selectedOrder.code}/midtrans/sync`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast.success(data.message || 'Status Midtrans berhasil disinkronkan.');
+        await handleOpenDetail(selectedOrder.id);
+        fetchOrders();
+      } else {
+        toast.error(data.message || 'Gagal sinkronisasi Midtrans.');
+      }
+    } catch {
+      toast.error('Gagal sinkronisasi status Midtrans.');
+    } finally {
+      setIsSyncingMidtrans(false);
+    }
+  };
 
   const fetchOrders = async () => {
     try {
@@ -303,43 +327,83 @@ export const AdminOrders: React.FC = () => {
                 </span>
               </div>
               {selectedOrder.payment ? (
-                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-                  <a
-                    href={selectedOrder.payment.proof_path}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="shrink-0 block"
-                  >
-                    <img
-                      src={selectedOrder.payment.proof_path}
-                      alt="Bukti Pembayaran Pelanggan"
-                      className="w-24 h-24 rounded-xl object-cover bg-white shadow-sm hover:opacity-90 transition-opacity"
-                    />
-                  </a>
-                  <div className="space-y-1 flex-1">
-                    <p>
-                      Nominal Bukti:{' '}
-                      <strong className="text-brand-text">
-                        Rp {parseFloat(selectedOrder.payment.amount).toLocaleString('id-ID')}
-                      </strong>
-                    </p>
-                    <p>
-                      Status Verifikasi:{' '}
-                      <strong className="uppercase text-brand-text">{selectedOrder.payment.status}</strong>
-                    </p>
-                    <p className="text-[11px] text-brand-text-body/70">
-                      Diunggah: {new Date(selectedOrder.payment.created_at).toLocaleString('id-ID')}
-                    </p>
+                selectedOrder.payment.proof_path ? (
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
                     <a
                       href={selectedOrder.payment.proof_path}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-block text-brand-text font-bold hover:underline mt-1"
+                      className="shrink-0 block"
                     >
-                      Buka Gambar Bukti Ukuran Penuh &rarr;
+                      <img
+                        src={selectedOrder.payment.proof_path}
+                        alt="Bukti Pembayaran Pelanggan"
+                        width={96}
+                        height={96}
+                        className="w-24 h-24 rounded-xl object-cover bg-white shadow-sm hover:opacity-90 transition-opacity"
+                      />
                     </a>
+                    <div className="space-y-1 flex-1">
+                      <p>
+                        Nominal Bukti:{' '}
+                        <strong className="text-brand-text">
+                          Rp {parseFloat(selectedOrder.payment.amount).toLocaleString('id-ID')}
+                        </strong>
+                      </p>
+                      <p>
+                        Status Verifikasi:{' '}
+                        <strong className="uppercase text-brand-text">{selectedOrder.payment.status}</strong>
+                      </p>
+                      <p className="text-[11px] text-brand-text-body/70">
+                        Diunggah: {new Date(selectedOrder.payment.created_at).toLocaleString('id-ID')}
+                      </p>
+                      <a
+                        href={selectedOrder.payment.proof_path}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-block text-brand-text font-bold hover:underline mt-1"
+                      >
+                        Buka Gambar Bukti Ukuran Penuh &rarr;
+                      </a>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-white p-3.5 rounded-xl shadow-sm">
+                      <p>
+                        Channel: <strong className="text-brand-text">{selectedOrder.payment.bank}</strong>
+                      </p>
+                      <p>
+                        Nominal:{' '}
+                        <strong className="text-brand-text">
+                          Rp {parseFloat(selectedOrder.payment.amount).toLocaleString('id-ID')}
+                        </strong>
+                      </p>
+                      <p>
+                        Status Midtrans:{' '}
+                        <strong className="uppercase text-brand-text">
+                          {selectedOrder.payment.midtrans_transaction_status || selectedOrder.payment.status}
+                        </strong>
+                      </p>
+                      <p>
+                        ID Transaksi:{' '}
+                        <strong className="font-mono text-brand-text">
+                          {selectedOrder.payment.midtrans_transaction_id || '-'}
+                        </strong>
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      isLoading={isSyncingMidtrans}
+                      onClick={handleSyncAdminMidtrans}
+                      icon={<RefreshCw className="w-3.5 h-3.5" />}
+                    >
+                      Sinkronkan Status dari Midtrans
+                    </Button>
+                  </div>
+                )
               ) : (
                 <p className="text-brand-text-body/70">
                   Pelanggan belum mengunggah bukti pembayaran.

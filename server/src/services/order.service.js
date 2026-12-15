@@ -1,4 +1,5 @@
 import pool from '../database/db.js';
+import midtransService from './midtrans.service.js';
 
 class OrderService {
   /**
@@ -15,14 +16,16 @@ class OrderService {
 
   /**
    * Creates an order with database transaction and row-level locking to prevent negative stock.
-   * Requires paymentProof (proofPath) so no order can be created before payment proof is uploaded.
+   * Supports both Midtrans Snap automatic payment and manual payment proof upload (QRIS / Transfer Bank).
    */
-  async createOrder(userId, { items, addressSnapshot, courier, shippingCost, voucherCode, paymentMethod, note, paymentProof }) {
+  async createOrder(userId, { items, addressSnapshot, courier, shippingCost, voucherCode, paymentMethod, note, paymentProof, user = null }) {
     if (!items || items.length === 0) {
       throw new Error('Keranjang belanja kosong.');
     }
 
-    if (!paymentProof || !paymentProof.proofPath) {
+    const isMidtrans = String(paymentMethod || '').toUpperCase().includes('MIDTRANS');
+
+    if (!isMidtrans && (!paymentProof || !paymentProof.proofPath)) {
       throw new Error('Bukti pembayaran wajib diunggah sebelum membuat pesanan.');
     }
 
@@ -105,18 +108,47 @@ class OrderService {
       const shipCost = parseFloat(shippingCost || 0);
       const total = subtotal - discount + shipCost;
       const orderCode = this.generateOrderCode();
-      const resolvedPaymentMethod = paymentMethod || 'Transfer Bank BRI';
-      const isQris = String(resolvedPaymentMethod).toUpperCase().includes('QRIS');
-      const resolvedBank = String(paymentProof.bank || (isQris ? 'QRIS' : 'BRI')).trim();
+      const resolvedPaymentMethod = isMidtrans ? 'Midtrans' : (paymentMethod || 'Transfer Bank BRI');
+      const isQris = !isMidtrans && String(resolvedPaymentMethod).toUpperCase().includes('QRIS');
+      const resolvedBank = isMidtrans
+        ? 'Midtrans'
+        : String(paymentProof.bank || (isQris ? 'QRIS' : 'BRI')).trim();
 
-      // Expired in 15 minutes for QRIS, 24 hours for Bank Transfer
+      // Expired in 15 minutes for manual QRIS, 24 hours for Midtrans & Bank Transfer
       const expiredAt = new Date(Date.now() + (isQris ? 15 * 60 * 1000 : 24 * 60 * 60 * 1000));
+      const initialOrderStatus = isMidtrans ? 'Menunggu Pembayaran' : 'Menunggu Verifikasi';
+
+      let snapToken = null;
+      let snapRedirectUrl = null;
+
+      if (isMidtrans) {
+        let customerUser = user;
+        if (!customerUser) {
+          const [uRows] = await connection.query('SELECT id, name, email, phone FROM users WHERE id = ?', [userId]);
+          customerUser = uRows[0] || null;
+        }
+        const snapTx = await midtransService.createSnapTransaction({
+          order: {
+            code: orderCode,
+            total,
+            shipping_cost: shipCost,
+            discount,
+            courier: courier || 'J&T Express',
+          },
+          user: customerUser,
+          addressSnapshot,
+          items: orderItemsToInsert,
+        });
+        snapToken = snapTx.token;
+        snapRedirectUrl = snapTx.redirect_url;
+      }
 
       const [orderRes] = await connection.query(`
         INSERT INTO orders (
           code, user_id, address_snapshot, courier, shipping_cost, subtotal,
-          discount, total, voucher_id, status, payment_method, note, expired_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Menunggu Verifikasi', ?, ?, ?)
+          discount, total, voucher_id, status, payment_method, note,
+          snap_token, snap_redirect_url, expired_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `, [
         orderCode,
         userId,
@@ -127,18 +159,28 @@ class OrderService {
         discount,
         total,
         voucherId,
+        initialOrderStatus,
         resolvedPaymentMethod,
         note || null,
+        snapToken,
+        snapRedirectUrl,
         expiredAt
       ]);
 
       const orderId = orderRes.insertId;
 
-      // Insert payment proof record atomically (status = 'pending', verified by Admin)
-      await connection.query(`
-        INSERT INTO payments (order_id, bank, amount, proof_path, status)
-        VALUES (?, ?, ?, ?, 'pending')
-      `, [orderId, resolvedBank, total, paymentProof.proofPath]);
+      if (isMidtrans) {
+        await connection.query(`
+          INSERT INTO payments (order_id, bank, amount, proof_path, midtrans_transaction_status, status)
+          VALUES (?, 'Midtrans', ?, NULL, 'pending', 'pending')
+        `, [orderId, total]);
+      } else {
+        // Insert payment proof record atomically (status = 'pending', verified by Admin)
+        await connection.query(`
+          INSERT INTO payments (order_id, bank, amount, proof_path, status)
+          VALUES (?, ?, ?, ?, 'pending')
+        `, [orderId, resolvedBank, total, paymentProof.proofPath]);
+      }
 
       // Insert order items & log stock movement
       for (const oi of orderItemsToInsert) {
@@ -159,27 +201,31 @@ class OrderService {
         );
       }
 
-      // Log initial order status (Menunggu Verifikasi Admin)
-      const initialLogNote = isQris
-        ? `Pesanan dibuat beserta bukti pembayaran via ${resolvedBank}. Menunggu verifikasi Admin.`
-        : `Pesanan dibuat beserta bukti pembayaran transfer bank (${resolvedBank}). Menunggu verifikasi Admin.`;
+      // Log initial order status
+      const initialLogNote = isMidtrans
+        ? 'Pesanan dibuat dengan metode pembayaran otomatis Midtrans. Menunggu penyelesaian pembayaran.'
+        : isQris
+          ? `Pesanan dibuat beserta bukti pembayaran via ${resolvedBank}. Menunggu verifikasi Admin.`
+          : `Pesanan dibuat beserta bukti pembayaran transfer bank (${resolvedBank}). Menunggu verifikasi Admin.`;
       await connection.query(`
         INSERT INTO order_status_logs (order_id, status, note, user_id)
-        VALUES (?, 'Menunggu Verifikasi', ?, ?)
-      `, [orderId, initialLogNote, userId]);
+        VALUES (?, ?, ?, ?)
+      `, [orderId, initialOrderStatus, initialLogNote, userId]);
 
       await connection.commit();
 
       return {
         id: orderId,
         code: orderCode,
-        status: 'Menunggu Verifikasi',
+        status: initialOrderStatus,
         subtotal,
         discount,
         shipping_cost: shipCost,
         total,
         payment_method: resolvedPaymentMethod,
-        proof_path: paymentProof.proofPath,
+        proof_path: paymentProof?.proofPath || null,
+        snap_token: snapToken,
+        snap_redirect_url: snapRedirectUrl,
         expired_at: expiredAt,
       };
     } catch (err) {

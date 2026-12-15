@@ -4,6 +4,7 @@ import pool from '../database/db.js';
 import { authenticateToken, requireRole } from '../middlewares/auth.middleware.js';
 import imageService from '../services/image.service.js';
 import paymentService from '../services/payment.service.js';
+import midtransService from '../services/midtrans.service.js';
 import supplierService from '../services/supplier.service.js';
 import reportService from '../services/report.service.js';
 import consultationService from '../services/consultation.service.js';
@@ -534,10 +535,12 @@ router.get('/payments', async (req, res) => {
       sql += ' AND p.status = ?';
       params.push(status);
     }
-    if (method === 'QRIS') {
-      sql += ' AND (UPPER(p.bank) LIKE "%QRIS%" OR UPPER(o.payment_method) LIKE "%QRIS%")';
+    if (method === 'Midtrans') {
+      sql += ' AND (UPPER(p.bank) LIKE "%MIDTRANS%" OR UPPER(o.payment_method) LIKE "%MIDTRANS%")';
+    } else if (method === 'QRIS') {
+      sql += ' AND (UPPER(p.bank) LIKE "%QRIS%" OR UPPER(o.payment_method) LIKE "%QRIS%") AND UPPER(p.bank) NOT LIKE "%MIDTRANS%"';
     } else if (method === 'Transfer') {
-      sql += ' AND UPPER(p.bank) NOT LIKE "%QRIS%" AND UPPER(o.payment_method) NOT LIKE "%QRIS%"';
+      sql += ' AND UPPER(p.bank) NOT LIKE "%QRIS%" AND UPPER(o.payment_method) NOT LIKE "%QRIS%" AND UPPER(p.bank) NOT LIKE "%MIDTRANS%" AND UPPER(o.payment_method) NOT LIKE "%MIDTRANS%"';
     }
 
     sql += ' ORDER BY p.created_at DESC';
@@ -583,6 +586,20 @@ router.post('/payments/:orderId/reject', async (req, res) => {
     return res.json({ success: true, message: 'Pembayaran telah ditolak.' });
   } catch (err) {
     return res.status(400).json({ success: false, message: err.message || 'Gagal menolak pembayaran.' });
+  }
+});
+
+// Sync Midtrans Order Status from Admin Panel
+router.post('/orders/:code/midtrans/sync', async (req, res) => {
+  try {
+    const syncResult = await midtransService.syncOrderStatus(req.params.code);
+    return res.json({
+      success: true,
+      sync: syncResult,
+      message: 'Status transaksi Midtrans berhasil disinkronkan.',
+    });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message || 'Gagal sinkronisasi status Midtrans.' });
   }
 });
 

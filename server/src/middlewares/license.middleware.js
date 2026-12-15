@@ -8,7 +8,9 @@ export async function checkLicenseMiddleware(req, res, next) {
   if (
     req.path === '/health' ||
     req.path === '/system/license-status' ||
-    req.path.startsWith('/system/license')
+    req.path.startsWith('/system/license') ||
+    req.path === '/api/payments/midtrans/notification' ||
+    req.path === '/payments/midtrans/notification'
   ) {
     return next();
   }

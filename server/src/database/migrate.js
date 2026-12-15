@@ -164,6 +164,8 @@ export async function runMigration() {
         payment_method VARCHAR(50) NOT NULL DEFAULT 'Transfer Bank',
         note TEXT NULL,
         tracking_number VARCHAR(100) NULL,
+        snap_token VARCHAR(255) NULL,
+        snap_redirect_url TEXT NULL,
         expired_at DATETIME NULL,
         paid_at DATETIME NULL,
         completed_at DATETIME NULL,
@@ -198,7 +200,10 @@ export async function runMigration() {
         order_id INT NOT NULL,
         bank VARCHAR(100) NOT NULL,
         amount DECIMAL(12,2) NOT NULL,
-        proof_path VARCHAR(255) NOT NULL,
+        proof_path VARCHAR(255) NULL,
+        midtrans_transaction_id VARCHAR(100) NULL,
+        midtrans_payment_type VARCHAR(50) NULL,
+        midtrans_transaction_status VARCHAR(50) NULL,
         status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
         rejected_reason TEXT NULL,
         verified_by INT NULL,
@@ -428,6 +433,24 @@ export async function runMigration() {
         INDEX idx_consult_status (status)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
+
+    // Ensure Midtrans columns exist on existing databases (idempotent ALTER)
+    const ensureColumn = async (table, column, definition) => {
+      const [cols] = await connection.query(
+        `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+        [table, column]
+      );
+      if (cols.length === 0) {
+        await connection.query(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+      }
+    };
+
+    await ensureColumn('orders', 'snap_token', 'VARCHAR(255) NULL AFTER tracking_number');
+    await ensureColumn('orders', 'snap_redirect_url', 'TEXT NULL AFTER snap_token');
+    await ensureColumn('payments', 'midtrans_transaction_id', 'VARCHAR(100) NULL AFTER proof_path');
+    await ensureColumn('payments', 'midtrans_payment_type', 'VARCHAR(50) NULL AFTER midtrans_transaction_id');
+    await ensureColumn('payments', 'midtrans_transaction_status', 'VARCHAR(50) NULL AFTER midtrans_payment_type');
+    await connection.query('ALTER TABLE payments MODIFY COLUMN proof_path VARCHAR(255) NULL');
 
     await connection.query('SET FOREIGN_KEY_CHECKS = 1;');
     console.log('--- Migration completed successfully! ---');
