@@ -30,6 +30,7 @@ import Modal from '../components/ui/Modal';
 import { toast } from 'sonner';
 
 const PAYMENT_MODAL_DURATION_SECONDS = 15 * 60; // 15 menit
+const SHOW_MANUAL_PAYMENT_METHODS = false;
 
 const DEFAULT_BRI_ACCOUNT = {
   bank: 'BRI',
@@ -574,83 +575,88 @@ export const CheckoutPage: React.FC = () => {
                 )}
               </div>
 
-              {/* QRIS Option */}
-              <label
-                className={`flex items-center justify-between p-4 rounded-2xl cursor-pointer transition-all ${
-                  isQrisSelected
-                    ? 'bg-brand-coral-soft shadow-[0_0_0_3px_rgba(221,105,91,0.4)]'
-                    : 'bg-brand-soft hover:bg-[#fedbd7]/50'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <input
-                    type="radio"
-                    name="paymentMethod"
-                    value="QRIS"
-                    checked={isQrisSelected}
-                    onChange={(e) => {
-                      setPaymentMethod(e.target.value);
-                      handleRemoveProof();
-                    }}
-                    className="accent-brand-text cursor-pointer"
-                  />
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-white text-brand-text flex items-center justify-center shadow-sm shrink-0">
-                      <QrCode className="w-5 h-5" aria-hidden="true" />
+              {/* QRIS Manual & Transfer Bank BRI (sementara disembunyikan) */}
+              {SHOW_MANUAL_PAYMENT_METHODS && (
+                <>
+                  {/* QRIS Option */}
+                  <label
+                    className={`flex items-center justify-between p-4 rounded-2xl cursor-pointer transition-all ${
+                      isQrisSelected
+                        ? 'bg-brand-coral-soft shadow-[0_0_0_3px_rgba(221,105,91,0.4)]'
+                        : 'bg-brand-soft hover:bg-[#fedbd7]/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="radio"
+                        name="paymentMethod"
+                        value="QRIS"
+                        checked={isQrisSelected}
+                        onChange={(e) => {
+                          setPaymentMethod(e.target.value);
+                          handleRemoveProof();
+                        }}
+                        className="accent-brand-text cursor-pointer"
+                      />
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-white text-brand-text flex items-center justify-center shadow-sm shrink-0">
+                          <QrCode className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        <div>
+                          <span className="text-sm font-bold text-brand-text-body block">
+                            QRIS (Zfree_glow)
+                          </span>
+                          <span className="text-[11px] text-brand-text-body/70">
+                            Scan QRIS melalui aplikasi pembayaran &amp; mobile banking
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <span className="text-sm font-bold text-brand-text-body block">
-                        QRIS (Zfree_glow)
-                      </span>
-                      <span className="text-[11px] text-brand-text-body/70">
-                        Scan QRIS melalui aplikasi pembayaran &amp; mobile banking
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                <span className="text-[11px] font-bold bg-white text-brand-text px-3 py-1 rounded-full shrink-0 shadow-sm">
-                  QRIS
-                </span>
-              </label>
+                    <span className="text-[11px] font-bold bg-white text-brand-text px-3 py-1 rounded-full shrink-0 shadow-sm">
+                      QRIS
+                    </span>
+                  </label>
 
-              {/* Transfer Bank BRI Option */}
-              <label
-                className={`flex items-center justify-between p-4 rounded-2xl cursor-pointer transition-all ${
-                  paymentMethod === 'Transfer Bank BRI'
-                    ? 'bg-brand-coral-soft shadow-[0_0_0_3px_rgba(221,105,91,0.4)]'
-                    : 'bg-brand-soft hover:bg-[#fedbd7]/50'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <input
-                    type="radio"
-                    name="paymentMethod"
-                    value="Transfer Bank BRI"
-                    checked={paymentMethod === 'Transfer Bank BRI'}
-                    onChange={(e) => {
-                      setPaymentMethod(e.target.value);
-                      handleRemoveProof();
-                    }}
-                    className="accent-brand-text cursor-pointer"
-                  />
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-white text-[#00529C] flex items-center justify-center shadow-sm shrink-0">
-                      <Landmark className="w-5 h-5" aria-hidden="true" />
+                  {/* Transfer Bank BRI Option */}
+                  <label
+                    className={`flex items-center justify-between p-4 rounded-2xl cursor-pointer transition-all ${
+                      paymentMethod === 'Transfer Bank BRI'
+                        ? 'bg-brand-coral-soft shadow-[0_0_0_3px_rgba(221,105,91,0.4)]'
+                        : 'bg-brand-soft hover:bg-[#fedbd7]/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="radio"
+                        name="paymentMethod"
+                        value="Transfer Bank BRI"
+                        checked={paymentMethod === 'Transfer Bank BRI'}
+                        onChange={(e) => {
+                          setPaymentMethod(e.target.value);
+                          handleRemoveProof();
+                        }}
+                        className="accent-brand-text cursor-pointer"
+                      />
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-white text-[#00529C] flex items-center justify-center shadow-sm shrink-0">
+                          <Landmark className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        <div>
+                          <span className="text-sm font-bold text-brand-text-body block">
+                            Transfer Bank BRI
+                          </span>
+                          <span className="text-[11px] text-brand-text-body/70">
+                            Transfer ke rekening resmi BRI a.n. {bankAccount.holder}
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <span className="text-sm font-bold text-brand-text-body block">
-                        Transfer Bank BRI
-                      </span>
-                      <span className="text-[11px] text-brand-text-body/70">
-                        Transfer ke rekening resmi BRI a.n. {bankAccount.holder}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                <span className="text-[11px] font-bold bg-white text-[#00529C] px-3 py-1 rounded-full shrink-0 shadow-sm">
-                  BRI
-                </span>
-              </label>
+                    <span className="text-[11px] font-bold bg-white text-[#00529C] px-3 py-1 rounded-full shrink-0 shadow-sm">
+                      BRI
+                    </span>
+                  </label>
+                </>
+              )}
             </div>
 
             {isAutoSelected && !autoGatewayAvailable ? (

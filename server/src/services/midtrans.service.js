@@ -196,11 +196,18 @@ class MidtransService {
     const meta = CHANNEL_MAP[normalizedChannel];
     const basePayload = this.buildCommonPayload({ order, user, addressSnapshot, items });
 
+    const { isProduction } = this.getSettings();
     let chargePayload;
     if (normalizedChannel === 'qris') {
+      const qrisAcquirer =
+        String(process.env.MIDTRANS_QRIS_ACQUIRER || '').trim() ||
+        (isProduction ? 'gopay' : 'airpay shopee');
       chargePayload = {
         ...basePayload,
         payment_type: 'qris',
+        qris: {
+          acquirer: qrisAcquirer,
+        },
         custom_expiry: {
           expiry_duration: 15,
           unit: 'minute',
