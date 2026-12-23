@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
-import { fetchMidtransConfig, openMidtransSnap, type MidtransPublicConfig } from '../lib/midtrans';
+import AutoPaymentModal, { type AutoPaymentInstruction } from '../components/payment/AutoPaymentModal';
 import Button from '../components/ui/Button';
 import Card from '../components/ui/Card';
 import Input from '../components/ui/Input';
@@ -36,6 +36,14 @@ const DEFAULT_BRI_ACCOUNT = {
   number: '5635 0101 5586 502',
   holder: 'Zahratul Afra',
 };
+
+const AUTO_PAYMENT_CHANNELS = [
+  { code: 'qris', label: 'QRIS Instan', desc: 'Scan QR semua e-wallet & m-banking' },
+  { code: 'bca_va', label: 'VA BCA', desc: 'Virtual Account BCA' },
+  { code: 'bri_va', label: 'VA BRI', desc: 'Virtual Account BRI' },
+  { code: 'bni_va', label: 'VA BNI', desc: 'Virtual Account BNI' },
+  { code: 'mandiri_va', label: 'Mandiri Bill', desc: 'Livin by Mandiri' },
+];
 
 const formatCountdown = (totalSeconds: number) => {
   const safe = Math.max(0, totalSeconds);
@@ -58,8 +66,12 @@ export const CheckoutPage: React.FC = () => {
   const [selectedCourier, setSelectedCourier] = useState<any>(null);
   const [bankAccount, setBankAccount] = useState(DEFAULT_BRI_ACCOUNT);
   const [storeWhatsapp, setStoreWhatsapp] = useState('628139746331');
-  const [paymentMethod, setPaymentMethod] = useState('Midtrans');
-  const [midtransConfig, setMidtransConfig] = useState<MidtransPublicConfig | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState('Otomatis');
+  const [selectedAutoChannel, setSelectedAutoChannel] = useState('qris');
+  const [autoGatewayAvailable, setAutoGatewayAvailable] = useState<boolean>(true);
+  const [autoPaymentModalOpen, setAutoPaymentModalOpen] = useState(false);
+  const [autoOrderCode, setAutoOrderCode] = useState('');
+  const [autoInstruction, setAutoInstruction] = useState<AutoPaymentInstruction | null>(null);
   const [orderNote, setOrderNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -122,10 +134,15 @@ export const CheckoutPage: React.FC = () => {
         }
       });
 
-    // Load Midtrans public config (Sandbox / Production)
-    fetchMidtransConfig()
-      .then((cfg) => setMidtransConfig(cfg))
-      .catch(() => setMidtransConfig(null));
+    // Check automatic payment availability
+    fetch('/api/payments/gateway/status')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && d.gateway) {
+          setAutoGatewayAvailable(Boolean(d.gateway.available));
+        }
+      })
+      .catch(() => setAutoGatewayAvailable(false));
   }, [token, navigate, user]);
 
   // Countdown timer ONLY ticks while Payment Modal is open
@@ -160,8 +177,8 @@ export const CheckoutPage: React.FC = () => {
       return;
     }
 
-    if (paymentMethod === 'Midtrans') {
-      await handleMidtransCheckout(activeAddress);
+    if (paymentMethod === 'Otomatis') {
+      await handleAutoCheckout(activeAddress);
       return;
     }
 
@@ -169,21 +186,9 @@ export const CheckoutPage: React.FC = () => {
     setPaymentModalOpen(true);
   };
 
-  const syncMidtransStatus = async (orderCode: string) => {
-    try {
-      const res = await fetch(`/api/customer/orders/${orderCode}/midtrans/sync`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      return await res.json();
-    } catch {
-      return null;
-    }
-  };
-
-  const handleMidtransCheckout = async (activeAddress: any) => {
-    if (midtransConfig && !midtransConfig.configured) {
-      toast.error('Kunci Midtrans Sandbox belum diisi di server/.env. Hubungi admin atau pilih metode manual.');
+  const handleAutoCheckout = async (activeAddress: any) => {
+    if (!autoGatewayAvailable) {
+      toast.error('Pembayaran otomatis sedang tidak tersedia. Silakan pilih metode pembayaran manual.');
       return;
     }
 
@@ -209,46 +214,25 @@ export const CheckoutPage: React.FC = () => {
           courier: selectedCourier ? `${selectedCourier.name} (${selectedCourier.etd})` : 'J&T Express',
           shippingCost,
           voucherCode: appliedVoucher?.code || null,
-          paymentMethod: 'Midtrans',
+          paymentMethod: 'Otomatis',
+          paymentChannel: selectedAutoChannel,
           note: orderNote || null,
         }),
       });
 
       const data = await res.json();
-      if (!data.success || !data.order || !data.snap_token) {
-        toast.error(data.message || 'Gagal memulai transaksi Midtrans.');
+      if (!data.success || !data.order || !data.payment_instruction) {
+        toast.error(data.message || 'Gagal membuat kode pembayaran otomatis.');
         return;
       }
 
-      const createdOrderCode = data.order.code;
+      setAutoOrderCode(data.order.code);
+      setAutoInstruction(data.payment_instruction);
+      setAutoPaymentModalOpen(true);
       await clearCart();
-
-      await openMidtransSnap(
-        data.snap_token,
-        {
-          onSuccess: async () => {
-            await syncMidtransStatus(createdOrderCode);
-            toast.success('Pembayaran Midtrans berhasil terkonfirmasi!');
-            navigate(`/akun/pesanan/${createdOrderCode}`);
-          },
-          onPending: async () => {
-            await syncMidtransStatus(createdOrderCode);
-            toast.info('Tagihan pembayaran telah dibuat. Selesaikan pembayaran sesuai instruksi.');
-            navigate(`/akun/pesanan/${createdOrderCode}`);
-          },
-          onError: () => {
-            toast.error('Pembayaran Midtrans gagal. Anda dapat mencoba lagi dari halaman detail pesanan.');
-            navigate(`/akun/pesanan/${createdOrderCode}`);
-          },
-          onClose: () => {
-            toast.warning('Popup Midtrans ditutup. Anda dapat melanjutkan pembayaran di halaman detail pesanan.');
-            navigate(`/akun/pesanan/${createdOrderCode}`);
-          },
-        },
-        data.redirect_url
-      );
+      toast.success('Kode pembayaran siap! Selesaikan pembayaran sebelum batas waktu berakhir.');
     } catch (err: any) {
-      toast.error(err?.message || 'Gagal membuka popup pembayaran Midtrans.');
+      toast.error(err?.message || 'Gagal membuat kode pembayaran.');
     } finally {
       setIsSubmitting(false);
     }
@@ -317,7 +301,8 @@ export const CheckoutPage: React.FC = () => {
   const discountAmount = appliedVoucher ? parseFloat(appliedVoucher.discount) : 0;
   const shippingCost = selectedCourier ? parseFloat(selectedCourier.cost) : 15000;
   const finalTotal = Math.max(0, subtotal - discountAmount + shippingCost);
-  const isMidtransSelected = paymentMethod === 'Midtrans';
+  const isAutoSelected = paymentMethod === 'Otomatis';
+  const selectedAutoChannelObj = AUTO_PAYMENT_CHANNELS.find((ch) => ch.code === selectedAutoChannel) || AUTO_PAYMENT_CHANNELS[0];
   const isQrisSelected = paymentMethod === 'QRIS';
   const isTimerExpired = paymentModalOpen && modalTimeLeft <= 0;
   const isTimerWarning = paymentModalOpen && modalTimeLeft > 0 && modalTimeLeft <= 120;
@@ -389,7 +374,7 @@ export const CheckoutPage: React.FC = () => {
     }
   };
 
-  if (cart.length === 0) {
+  if (cart.length === 0 && !autoPaymentModalOpen) {
     return (
       <div className="max-w-[1280px] mx-auto px-4 py-20 text-center">
         <h2 className="font-serif text-2xl font-bold text-brand-text mb-4">Keranjang Kosong</h2>
@@ -514,44 +499,80 @@ export const CheckoutPage: React.FC = () => {
             </h2>
 
             <div className="space-y-3">
-              {/* Midtrans Automatic Payment Option */}
-              <label
-                className={`flex items-center justify-between p-4 rounded-2xl cursor-pointer transition-all ${
-                  isMidtransSelected
+              {/* Automatic Instant Payment Option (White-Label ZGlowra Modal) */}
+              <div
+                className={`rounded-2xl transition-all ${
+                  isAutoSelected
                     ? 'bg-brand-coral-soft shadow-[0_0_0_3px_rgba(221,105,91,0.4)]'
                     : 'bg-brand-soft hover:bg-[#fedbd7]/50'
                 }`}
               >
-                <div className="flex items-center gap-3">
-                  <input
-                    type="radio"
-                    name="paymentMethod"
-                    value="Midtrans"
-                    checked={isMidtransSelected}
-                    onChange={(e) => {
-                      setPaymentMethod(e.target.value);
-                      handleRemoveProof();
-                    }}
-                    className="accent-brand-text cursor-pointer"
-                  />
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-white text-brand-text flex items-center justify-center shadow-sm shrink-0">
-                      <Wallet className="w-5 h-5" aria-hidden="true" />
-                    </div>
-                    <div>
-                      <span className="text-sm font-bold text-brand-text-body block">
-                        Pembayaran Otomatis (Midtrans {midtransConfig?.isProduction ? '' : 'Sandbox'})
-                      </span>
-                      <span className="text-[11px] text-brand-text-body/70">
-                        Virtual Account (BCA, BRI, BNI, Mandiri), QRIS, GoPay, ShopeePay &amp; Kartu tanpa unggah bukti
-                      </span>
+                <label className="flex items-center justify-between p-4 cursor-pointer">
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value="Otomatis"
+                      checked={isAutoSelected}
+                      onChange={(e) => {
+                        setPaymentMethod(e.target.value);
+                        handleRemoveProof();
+                      }}
+                      className="accent-brand-text cursor-pointer"
+                    />
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-white text-brand-text flex items-center justify-center shadow-sm shrink-0">
+                        <Wallet className="w-5 h-5" aria-hidden="true" />
+                      </div>
+                      <div>
+                        <span className="text-sm font-bold text-brand-text-body block">
+                          Pembayaran Otomatis (Verifikasi Instan)
+                        </span>
+                        <span className="text-[11px] text-brand-text-body/70">
+                          QRIS Instan &amp; Virtual Account (BCA, BRI, BNI, Mandiri) tanpa unggah bukti
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
-                <span className="text-[11px] font-bold bg-white text-brand-text px-3 py-1 rounded-full shrink-0 shadow-sm">
-                  Otomatis
-                </span>
-              </label>
+                  <span className="text-[11px] font-bold bg-white text-brand-text px-3 py-1 rounded-full shrink-0 shadow-sm">
+                    Instan
+                  </span>
+                </label>
+
+                {isAutoSelected && (
+                  <div className="px-4 pb-4 pt-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-brand-text-body/70 mb-2">
+                      Pilih Channel Pembayaran
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {AUTO_PAYMENT_CHANNELS.map((ch) => {
+                        const active = selectedAutoChannel === ch.code;
+                        return (
+                          <button
+                            type="button"
+                            key={ch.code}
+                            onClick={() => setSelectedAutoChannel(ch.code)}
+                            className={`text-left px-3 py-2.5 rounded-xl text-xs transition-all cursor-pointer min-h-[44px] focus-visible:ring-2 focus-visible:ring-brand-text focus-visible:ring-offset-1 ${
+                              active
+                                ? 'bg-brand-text text-white shadow-button font-bold'
+                                : 'bg-white text-brand-text-body hover:bg-brand-soft font-semibold shadow-sm'
+                            }`}
+                          >
+                            <span className="block leading-tight">{ch.label}</span>
+                            <span
+                              className={`block text-[10px] mt-0.5 leading-tight ${
+                                active ? 'text-white/85 font-normal' : 'text-brand-text-body/60 font-normal'
+                              }`}
+                            >
+                              {ch.desc}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {/* QRIS Option */}
               <label
@@ -632,18 +653,18 @@ export const CheckoutPage: React.FC = () => {
               </label>
             </div>
 
-            {isMidtransSelected && midtransConfig && !midtransConfig.configured ? (
+            {isAutoSelected && !autoGatewayAvailable ? (
               <div className="mt-4 p-3.5 bg-[#FEF7E0] text-[#B06000] rounded-xl text-xs font-medium leading-relaxed">
-                Kunci Midtrans Sandbox (<code>MIDTRANS_SERVER_KEY</code> &amp; <code>MIDTRANS_CLIENT_KEY</code>) belum diisi di <code>server/.env</code>. Tempel kunci dari Dashboard Midtrans Sandbox lalu restart server untuk mengaktifkan popup Midtrans.
+                Layanan pembayaran otomatis sedang tidak aktif saat ini. Silakan pilih metode QRIS Manual atau Transfer Bank BRI.
               </div>
             ) : (
               <div className="mt-4 p-3 bg-brand-soft rounded-xl text-xs text-brand-text-body/75 flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-brand-gold shrink-0" aria-hidden="true" />
                 <span>
-                  {isMidtransSelected ? (
+                  {isAutoSelected ? (
                     <>
-                      Popup Midtrans Snap akan terbuka langsung setelah Anda menekan{' '}
-                      <strong>Bayar dengan Midtrans</strong>, dan status pesanan otomatis terverifikasi.
+                      Kode <strong>{selectedAutoChannelObj.label}</strong> akan langsung muncul setelah Anda menekan{' '}
+                      <strong>Bayar Sekarang</strong> dan diverifikasi otomatis tanpa unggah bukti.
                     </>
                   ) : (
                     <>
@@ -708,7 +729,9 @@ export const CheckoutPage: React.FC = () => {
               </div>
               <div className="flex justify-between">
                 <span>Metode Bayar</span>
-                <span className="font-bold text-brand-text">{paymentMethod}</span>
+                <span className="font-bold text-brand-text">
+                  {isAutoSelected ? selectedAutoChannelObj.label : paymentMethod}
+                </span>
               </div>
               {appliedVoucher && (
                 <div className="flex justify-between text-success">
@@ -731,11 +754,27 @@ export const CheckoutPage: React.FC = () => {
               className="w-full mt-6"
               icon={<ArrowRight className="w-4 h-4" />}
             >
-              {isMidtransSelected ? 'Bayar dengan Midtrans' : 'Lanjut Pembayaran'}
+              {isAutoSelected ? 'Bayar Sekarang' : 'Lanjut Pembayaran'}
             </Button>
           </Card>
         </div>
       </div>
+
+      {/* WHITE-LABEL AUTOMATIC PAYMENT MODAL (ZGlowra Design System) */}
+      <AutoPaymentModal
+        isOpen={autoPaymentModalOpen}
+        onClose={() => {
+          setAutoPaymentModalOpen(false);
+          if (autoOrderCode) navigate(`/akun/pesanan/${autoOrderCode}`);
+        }}
+        orderCode={autoOrderCode}
+        instruction={autoInstruction}
+        token={token}
+        onViewOrder={() => {
+          setAutoPaymentModalOpen(false);
+          if (autoOrderCode) navigate(`/akun/pesanan/${autoOrderCode}`);
+        }}
+      />
 
       {/* PAYMENT MODAL (QRIS MODAL OR BANK BRI TRANSFER MODAL WITH COUNTDOWN TIMER) */}
       <Modal

@@ -222,8 +222,12 @@ router.post('/wishlist/:productId', async (req, res) => {
 router.post('/orders', upload.single('proof'), async (req, res) => {
   let storedProofVariants = null;
   try {
-    let { items, addressSnapshot, courier, shippingCost, voucherCode, paymentMethod, bank, note } = req.body;
-    const isMidtrans = String(paymentMethod || '').toUpperCase().includes('MIDTRANS');
+    let { items, addressSnapshot, courier, shippingCost, voucherCode, paymentMethod, paymentChannel, bank, note } = req.body;
+    const methodUpper = String(paymentMethod || '').toUpperCase();
+    const isAutoPayment =
+      methodUpper === 'OTOMATIS' ||
+      methodUpper.includes('MIDTRANS') ||
+      methodUpper.startsWith('AUTO');
 
     if (typeof items === 'string') {
       try {
@@ -240,24 +244,24 @@ router.post('/orders', upload.single('proof'), async (req, res) => {
       }
     }
 
-    if (isMidtrans) {
+    if (isAutoPayment) {
       const result = await orderService.createOrder(req.user.id, {
         items,
         addressSnapshot,
         courier,
         shippingCost,
         voucherCode: voucherCode || null,
-        paymentMethod: 'Midtrans',
+        paymentMethod: 'Otomatis',
+        paymentChannel: paymentChannel || 'qris',
         note: note || null,
         user: req.user,
       });
 
       return res.status(201).json({
         success: true,
-        message: 'Pesanan berhasil dibuat! Silakan selesaikan pembayaran melalui popup Midtrans.',
+        message: 'Kode pembayaran berhasil dibuat. Silakan selesaikan pembayaran sebelum batas waktu berakhir.',
         order: result,
-        snap_token: result.snap_token,
-        redirect_url: result.snap_redirect_url,
+        payment_instruction: result.payment_instruction,
       });
     }
 
@@ -314,8 +318,8 @@ router.post('/orders', upload.single('proof'), async (req, res) => {
   }
 });
 
-// Sync Midtrans Payment Status (useful right after Snap popup closes or on localhost without webhook tunnel)
-router.post('/orders/:code/midtrans/sync', async (req, res) => {
+// Sync Automatic Payment Status
+const handleCustomerPaymentSync = async (req, res) => {
   try {
     const { code } = req.params;
     const [orders] = await pool.query(
@@ -328,21 +332,30 @@ router.post('/orders/:code/midtrans/sync', async (req, res) => {
 
     const syncResult = await midtransService.syncOrderStatus(code);
     const [updatedOrders] = await pool.query('SELECT status, paid_at, payment_method FROM orders WHERE id = ?', [orders[0].id]);
+    const currentStatus = updatedOrders[0]?.status || orders[0].status;
 
     return res.json({
       success: true,
-      sync: syncResult,
-      order_status: updatedOrders[0]?.status || orders[0].status,
+      sync: {
+        transaction_status: syncResult.transaction_status,
+        orderCode: syncResult.orderCode,
+      },
+      order_status: currentStatus,
       message:
-        updatedOrders[0]?.status === 'Diproses'
-          ? 'Pembayaran Midtrans terkonfirmasi! Pesanan Anda sedang diproses.'
-          : syncResult.message || 'Status pembayaran telah diperiksa.',
+        currentStatus === 'Diproses'
+          ? 'Pembayaran berhasil terkonfirmasi! Pesanan Anda segera disiapkan.'
+          : currentStatus === 'Dibatalkan'
+            ? 'Batas waktu pembayaran berakhir atau transaksi dibatalkan.'
+            : 'Pembayaran belum diterima. Silakan selesaikan pembayaran sesuai instruksi.',
     });
   } catch (err) {
-    console.error('Midtrans sync error:', err);
-    return res.status(400).json({ success: false, message: err.message || 'Gagal memeriksa status pembayaran Midtrans.' });
+    console.error('Payment status sync error:', err);
+    return res.status(400).json({ success: false, message: err.message || 'Gagal memeriksa status pembayaran.' });
   }
-});
+};
+
+router.post('/orders/:code/payment/sync', handleCustomerPaymentSync);
+router.post('/orders/:code/midtrans/sync', handleCustomerPaymentSync);
 
 router.get('/orders', async (req, res) => {
   try {
@@ -400,6 +413,12 @@ router.get('/orders/:code', async (req, res) => {
 
     // Payment info
     const [payments] = await pool.query('SELECT * FROM payments WHERE order_id = ?', [order.id]);
+    const payment = payments[0] || null;
+    if (payment && typeof payment.gateway_payload === 'string') {
+      try {
+        payment.gateway_payload = JSON.parse(payment.gateway_payload);
+      } catch {}
+    }
 
     // Logs
     const [logs] = await pool.query(
@@ -415,7 +434,7 @@ router.get('/orders/:code', async (req, res) => {
       order: {
         ...order,
         items,
-        payment: payments[0] || null,
+        payment,
         logs,
         reviews,
       },

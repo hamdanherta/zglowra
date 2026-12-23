@@ -535,12 +535,12 @@ router.get('/payments', async (req, res) => {
       sql += ' AND p.status = ?';
       params.push(status);
     }
-    if (method === 'Midtrans') {
-      sql += ' AND (UPPER(p.bank) LIKE "%MIDTRANS%" OR UPPER(o.payment_method) LIKE "%MIDTRANS%")';
+    if (method === 'Otomatis' || method === 'Midtrans') {
+      sql += ' AND p.proof_path IS NULL';
     } else if (method === 'QRIS') {
-      sql += ' AND (UPPER(p.bank) LIKE "%QRIS%" OR UPPER(o.payment_method) LIKE "%QRIS%") AND UPPER(p.bank) NOT LIKE "%MIDTRANS%"';
+      sql += ' AND p.proof_path IS NOT NULL AND (UPPER(p.bank) LIKE "%QRIS%" OR UPPER(o.payment_method) LIKE "%QRIS%")';
     } else if (method === 'Transfer') {
-      sql += ' AND UPPER(p.bank) NOT LIKE "%QRIS%" AND UPPER(o.payment_method) NOT LIKE "%QRIS%" AND UPPER(p.bank) NOT LIKE "%MIDTRANS%" AND UPPER(o.payment_method) NOT LIKE "%MIDTRANS%"';
+      sql += ' AND p.proof_path IS NOT NULL AND UPPER(p.bank) NOT LIKE "%QRIS%" AND UPPER(o.payment_method) NOT LIKE "%QRIS%"';
     }
 
     sql += ' ORDER BY p.created_at DESC';
@@ -589,19 +589,22 @@ router.post('/payments/:orderId/reject', async (req, res) => {
   }
 });
 
-// Sync Midtrans Order Status from Admin Panel
-router.post('/orders/:code/midtrans/sync', async (req, res) => {
+// Sync Automatic Payment Order Status from Admin Panel
+const handleAdminPaymentSync = async (req, res) => {
   try {
     const syncResult = await midtransService.syncOrderStatus(req.params.code);
     return res.json({
       success: true,
       sync: syncResult,
-      message: 'Status transaksi Midtrans berhasil disinkronkan.',
+      message: 'Status pembayaran otomatis berhasil diperbarui.',
     });
   } catch (err) {
-    return res.status(400).json({ success: false, message: err.message || 'Gagal sinkronisasi status Midtrans.' });
+    return res.status(400).json({ success: false, message: err.message || 'Gagal memperbarui status pembayaran.' });
   }
-});
+};
+
+router.post('/orders/:code/payment/sync', handleAdminPaymentSync);
+router.post('/orders/:code/midtrans/sync', handleAdminPaymentSync);
 
 // ================= CUSTOMERS MANAGEMENT =================
 router.get('/customers', async (req, res) => {

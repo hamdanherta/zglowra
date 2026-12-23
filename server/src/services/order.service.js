@@ -16,16 +16,20 @@ class OrderService {
 
   /**
    * Creates an order with database transaction and row-level locking to prevent negative stock.
-   * Supports both Midtrans Snap automatic payment and manual payment proof upload (QRIS / Transfer Bank).
+   * Supports both white-label automatic payment (Core API: QRIS / VA) and manual payment proof upload.
    */
-  async createOrder(userId, { items, addressSnapshot, courier, shippingCost, voucherCode, paymentMethod, note, paymentProof, user = null }) {
+  async createOrder(userId, { items, addressSnapshot, courier, shippingCost, voucherCode, paymentMethod, paymentChannel, note, paymentProof, user = null }) {
     if (!items || items.length === 0) {
       throw new Error('Keranjang belanja kosong.');
     }
 
-    const isMidtrans = String(paymentMethod || '').toUpperCase().includes('MIDTRANS');
+    const methodUpper = String(paymentMethod || '').toUpperCase();
+    const isAutoPayment =
+      methodUpper === 'OTOMATIS' ||
+      methodUpper.includes('MIDTRANS') ||
+      methodUpper.startsWith('AUTO');
 
-    if (!isMidtrans && (!paymentProof || !paymentProof.proofPath)) {
+    if (!isAutoPayment && (!paymentProof || !paymentProof.proofPath)) {
       throw new Error('Bukti pembayaran wajib diunggah sebelum membuat pesanan.');
     }
 
@@ -108,26 +112,24 @@ class OrderService {
       const shipCost = parseFloat(shippingCost || 0);
       const total = subtotal - discount + shipCost;
       const orderCode = this.generateOrderCode();
-      const resolvedPaymentMethod = isMidtrans ? 'Midtrans' : (paymentMethod || 'Transfer Bank BRI');
-      const isQris = !isMidtrans && String(resolvedPaymentMethod).toUpperCase().includes('QRIS');
-      const resolvedBank = isMidtrans
-        ? 'Midtrans'
-        : String(paymentProof.bank || (isQris ? 'QRIS' : 'BRI')).trim();
+      const isQrisManual = !isAutoPayment && String(paymentMethod || '').toUpperCase().includes('QRIS');
+      let resolvedPaymentMethod = isAutoPayment ? 'Pembayaran Otomatis' : (paymentMethod || 'Transfer Bank BRI');
+      let resolvedBank = isAutoPayment
+        ? 'Pembayaran Otomatis'
+        : String(paymentProof.bank || (isQrisManual ? 'QRIS' : 'BRI')).trim();
 
-      // Expired in 15 minutes for manual QRIS, 24 hours for Midtrans & Bank Transfer
-      const expiredAt = new Date(Date.now() + (isQris ? 15 * 60 * 1000 : 24 * 60 * 60 * 1000));
-      const initialOrderStatus = isMidtrans ? 'Menunggu Pembayaran' : 'Menunggu Verifikasi';
+      let expiredAt = new Date(Date.now() + (isQrisManual ? 15 * 60 * 1000 : 24 * 60 * 60 * 1000));
+      const initialOrderStatus = isAutoPayment ? 'Menunggu Pembayaran' : 'Menunggu Verifikasi';
 
-      let snapToken = null;
-      let snapRedirectUrl = null;
+      let chargeResult = null;
 
-      if (isMidtrans) {
+      if (isAutoPayment) {
         let customerUser = user;
         if (!customerUser) {
           const [uRows] = await connection.query('SELECT id, name, email, phone FROM users WHERE id = ?', [userId]);
           customerUser = uRows[0] || null;
         }
-        const snapTx = await midtransService.createSnapTransaction({
+        chargeResult = await midtransService.chargeCoreTransaction({
           order: {
             code: orderCode,
             total,
@@ -138,17 +140,18 @@ class OrderService {
           user: customerUser,
           addressSnapshot,
           items: orderItemsToInsert,
+          channel: paymentChannel || 'qris',
         });
-        snapToken = snapTx.token;
-        snapRedirectUrl = snapTx.redirect_url;
+        resolvedPaymentMethod = chargeResult.channel_label;
+        resolvedBank = chargeResult.channel_label;
+        expiredAt = chargeResult.expired_at;
       }
 
       const [orderRes] = await connection.query(`
         INSERT INTO orders (
           code, user_id, address_snapshot, courier, shipping_cost, subtotal,
-          discount, total, voucher_id, status, payment_method, note,
-          snap_token, snap_redirect_url, expired_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          discount, total, voucher_id, status, payment_method, note, expired_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `, [
         orderCode,
         userId,
@@ -162,18 +165,27 @@ class OrderService {
         initialOrderStatus,
         resolvedPaymentMethod,
         note || null,
-        snapToken,
-        snapRedirectUrl,
         expiredAt
       ]);
 
       const orderId = orderRes.insertId;
 
-      if (isMidtrans) {
+      if (isAutoPayment && chargeResult) {
         await connection.query(`
-          INSERT INTO payments (order_id, bank, amount, proof_path, midtrans_transaction_status, status)
-          VALUES (?, 'Midtrans', ?, NULL, 'pending', 'pending')
-        `, [orderId, total]);
+          INSERT INTO payments (
+            order_id, bank, amount, proof_path,
+            midtrans_transaction_id, midtrans_payment_type, midtrans_transaction_status,
+            gateway_payload, status
+          ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, 'pending')
+        `, [
+          orderId,
+          resolvedBank,
+          total,
+          chargeResult.transaction_id,
+          chargeResult.payment_type,
+          chargeResult.transaction_status,
+          JSON.stringify(chargeResult.instruction),
+        ]);
       } else {
         // Insert payment proof record atomically (status = 'pending', verified by Admin)
         await connection.query(`
@@ -202,9 +214,9 @@ class OrderService {
       }
 
       // Log initial order status
-      const initialLogNote = isMidtrans
-        ? 'Pesanan dibuat dengan metode pembayaran otomatis Midtrans. Menunggu penyelesaian pembayaran.'
-        : isQris
+      const initialLogNote = isAutoPayment
+        ? `Pesanan dibuat dengan metode ${resolvedPaymentMethod}. Menunggu penyelesaian pembayaran.`
+        : isQrisManual
           ? `Pesanan dibuat beserta bukti pembayaran via ${resolvedBank}. Menunggu verifikasi Admin.`
           : `Pesanan dibuat beserta bukti pembayaran transfer bank (${resolvedBank}). Menunggu verifikasi Admin.`;
       await connection.query(`
@@ -224,8 +236,7 @@ class OrderService {
         total,
         payment_method: resolvedPaymentMethod,
         proof_path: paymentProof?.proofPath || null,
-        snap_token: snapToken,
-        snap_redirect_url: snapRedirectUrl,
+        payment_instruction: chargeResult?.instruction || null,
         expired_at: expiredAt,
       };
     } catch (err) {

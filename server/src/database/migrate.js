@@ -204,6 +204,7 @@ export async function runMigration() {
         midtrans_transaction_id VARCHAR(100) NULL,
         midtrans_payment_type VARCHAR(50) NULL,
         midtrans_transaction_status VARCHAR(50) NULL,
+        gateway_payload JSON NULL,
         status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
         rejected_reason TEXT NULL,
         verified_by INT NULL,
@@ -450,6 +451,7 @@ export async function runMigration() {
     await ensureColumn('payments', 'midtrans_transaction_id', 'VARCHAR(100) NULL AFTER proof_path');
     await ensureColumn('payments', 'midtrans_payment_type', 'VARCHAR(50) NULL AFTER midtrans_transaction_id');
     await ensureColumn('payments', 'midtrans_transaction_status', 'VARCHAR(50) NULL AFTER midtrans_payment_type');
+    await ensureColumn('payments', 'gateway_payload', 'JSON NULL AFTER midtrans_transaction_status');
     await connection.query('ALTER TABLE payments MODIFY COLUMN proof_path VARCHAR(255) NULL');
 
     await connection.query('SET FOREIGN_KEY_CHECKS = 1;');

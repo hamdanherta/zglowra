@@ -22,28 +22,28 @@ export const AdminOrders: React.FC = () => {
   const [trackingNumber, setTrackingNumber] = useState('');
   const [statusNote, setStatusNote] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
-  const [isSyncingMidtrans, setIsSyncingMidtrans] = useState(false);
+  const [isSyncingPayment, setIsSyncingPayment] = useState(false);
 
-  const handleSyncAdminMidtrans = async () => {
+  const handleSyncAdminPayment = async () => {
     if (!selectedOrder) return;
     try {
-      setIsSyncingMidtrans(true);
-      const res = await fetch(`/api/admin/orders/${selectedOrder.code}/midtrans/sync`, {
+      setIsSyncingPayment(true);
+      const res = await fetch(`/api/admin/orders/${selectedOrder.code}/payment/sync`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
       if (data.success) {
-        toast.success(data.message || 'Status Midtrans berhasil disinkronkan.');
+        toast.success(data.message || 'Status pembayaran otomatis berhasil diperbarui.');
         await handleOpenDetail(selectedOrder.id);
         fetchOrders();
       } else {
-        toast.error(data.message || 'Gagal sinkronisasi Midtrans.');
+        toast.error(data.message || 'Gagal memperbarui status pembayaran.');
       }
     } catch {
-      toast.error('Gagal sinkronisasi status Midtrans.');
+      toast.error('Gagal memperbarui status pembayaran.');
     } finally {
-      setIsSyncingMidtrans(false);
+      setIsSyncingPayment(false);
     }
   };
 
@@ -380,13 +380,13 @@ export const AdminOrders: React.FC = () => {
                         </strong>
                       </p>
                       <p>
-                        Status Midtrans:{' '}
+                        Status Pembayaran:{' '}
                         <strong className="uppercase text-brand-text">
-                          {selectedOrder.payment.midtrans_transaction_status || selectedOrder.payment.status}
+                          {selectedOrder.payment.status === 'approved' ? 'Terverifikasi' : selectedOrder.payment.status === 'rejected' ? 'Gagal / Kedaluwarsa' : 'Menunggu'}
                         </strong>
                       </p>
                       <p>
-                        ID Transaksi:{' '}
+                        Kode Referensi:{' '}
                         <strong className="font-mono text-brand-text">
                           {selectedOrder.payment.midtrans_transaction_id || '-'}
                         </strong>
@@ -396,11 +396,11 @@ export const AdminOrders: React.FC = () => {
                       type="button"
                       size="sm"
                       variant="secondary"
-                      isLoading={isSyncingMidtrans}
-                      onClick={handleSyncAdminMidtrans}
+                      isLoading={isSyncingPayment}
+                      onClick={handleSyncAdminPayment}
                       icon={<RefreshCw className="w-3.5 h-3.5" />}
                     >
-                      Sinkronkan Status dari Midtrans
+                      Sinkronkan Status Pembayaran
                     </Button>
                   </div>
                 )

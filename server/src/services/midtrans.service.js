@@ -6,6 +6,14 @@ import orderService from './order.service.js';
 const SANDBOX_SNAP_URL = 'https://app.sandbox.midtrans.com/snap/snap.js';
 const PRODUCTION_SNAP_URL = 'https://app.midtrans.com/snap/snap.js';
 
+const CHANNEL_MAP = {
+  qris: { label: 'QRIS Instan', bankName: 'QRIS', type: 'qris' },
+  bca_va: { label: 'Virtual Account BCA', bankName: 'BCA', type: 'va' },
+  bri_va: { label: 'Virtual Account BRI', bankName: 'BRI', type: 'va' },
+  bni_va: { label: 'Virtual Account BNI', bankName: 'BNI', type: 'va' },
+  mandiri_va: { label: 'Mandiri Bill Payment', bankName: 'Mandiri', type: 'echannel' },
+};
+
 function isPlaceholderKey(val) {
   if (!val) return true;
   const trimmed = String(val).trim();
@@ -17,19 +25,28 @@ function formatPaymentChannel(payload = {}) {
   const type = String(payload.payment_type || '').toLowerCase();
   if (type === 'bank_transfer') {
     const vaBank = payload.va_numbers?.[0]?.bank || (payload.permata_va_number ? 'permata' : '');
-    return vaBank ? `Midtrans (VA ${String(vaBank).toUpperCase()})` : 'Midtrans (Virtual Account)';
+    return vaBank ? `Virtual Account ${String(vaBank).toUpperCase()}` : 'Virtual Account';
   }
-  if (type === 'echannel') return 'Midtrans (Mandiri Bill)';
-  if (type === 'qris') return 'Midtrans (QRIS)';
-  if (type === 'gopay') return 'Midtrans (GoPay)';
-  if (type === 'shopeepay') return 'Midtrans (ShopeePay)';
-  if (type === 'credit_card') return 'Midtrans (Kartu Kredit/Debit)';
+  if (type === 'echannel') return 'Mandiri Bill Payment';
+  if (type === 'qris') return 'QRIS Instan';
+  if (type === 'gopay') return 'GoPay';
+  if (type === 'shopeepay') return 'ShopeePay';
+  if (type === 'credit_card') return 'Kartu Kredit/Debit';
   if (type === 'cstore') {
     const store = payload.store ? String(payload.store).toUpperCase() : 'Minimarket';
-    return `Midtrans (${store})`;
+    return store;
   }
-  if (type) return `Midtrans (${type.replace(/_/g, ' ').toUpperCase()})`;
-  return 'Midtrans';
+  return 'Pembayaran Otomatis';
+}
+
+function parseGatewayExpiry(expiryStr, fallbackMs) {
+  if (expiryStr) {
+    // Midtrans returns "YYYY-MM-DD HH:mm:ss" in WIB (+07:00)
+    const iso = String(expiryStr).trim().replace(' ', 'T') + '+07:00';
+    const d = new Date(iso);
+    if (!Number.isNaN(d.getTime())) return d;
+  }
+  return new Date(Date.now() + fallbackMs);
 }
 
 class MidtransService {
@@ -58,14 +75,38 @@ class MidtransService {
     };
   }
 
+  getGatewayStatus() {
+    const { configured } = this.getSettings();
+    return {
+      available: configured,
+      channels: [
+        { code: 'qris', label: 'QRIS Instan', subtitle: 'Scan QR dari semua e-wallet & m-banking' },
+        { code: 'bca_va', label: 'Virtual Account BCA', subtitle: 'Transfer otomatis via m-BCA / KlikBCA' },
+        { code: 'bri_va', label: 'Virtual Account BRI', subtitle: 'Transfer otomatis via BRImo / ATM BRI' },
+        { code: 'bni_va', label: 'Virtual Account BNI', subtitle: 'Transfer otomatis via wondr / BNI Mobile' },
+        { code: 'mandiri_va', label: 'Mandiri Bill', subtitle: 'Bayar otomatis via Livin by Mandiri' },
+      ],
+    };
+  }
+
   getSnapClient() {
     const { isProduction, serverKey, clientKey, configured } = this.getSettings();
     if (!configured) {
-      throw new Error(
-        'Midtrans belum dikonfigurasi. Isi MIDTRANS_SERVER_KEY dan MIDTRANS_CLIENT_KEY di server/.env lalu restart server.'
-      );
+      throw new Error('Layanan pembayaran otomatis belum aktif. Silakan gunakan metode pembayaran manual.');
     }
     return new midtransClient.Snap({
+      isProduction,
+      serverKey,
+      clientKey,
+    });
+  }
+
+  getCoreClient() {
+    const { isProduction, serverKey, clientKey, configured } = this.getSettings();
+    if (!configured) {
+      throw new Error('Layanan pembayaran otomatis belum aktif. Silakan gunakan metode pembayaran manual.');
+    }
+    return new midtransClient.CoreApi({
       isProduction,
       serverKey,
       clientKey,
@@ -80,11 +121,10 @@ class MidtransService {
     return expected === signature_key;
   }
 
-  async createSnapTransaction({ order, user, addressSnapshot, items = [] }) {
-    const snap = this.getSnapClient();
+  buildCommonPayload({ order, user, addressSnapshot, items = [] }) {
     const grossAmount = Math.max(1, Math.round(Number(order.total)));
-
     const itemDetails = [];
+
     for (const item of items) {
       const unitPrice = Math.round(Number(item.price_snapshot));
       const qty = parseInt(item.qty, 10) || 1;
@@ -118,7 +158,7 @@ class MidtransService {
 
     const itemSum = itemDetails.reduce((acc, it) => acc + it.price * it.quantity, 0);
 
-    const parameter = {
+    const payload = {
       transaction_details: {
         order_id: order.code,
         gross_amount: grossAmount,
@@ -138,25 +178,100 @@ class MidtransService {
             }
           : undefined,
       },
-      expiry: {
-        unit: 'hours',
-        duration: 24,
-      },
     };
 
     if (itemDetails.length > 0 && itemSum === grossAmount) {
-      parameter.item_details = itemDetails;
+      payload.item_details = itemDetails;
     }
 
-    const transaction = await snap.createTransaction(parameter);
+    return payload;
+  }
+
+  /**
+   * Charge via Core API so the frontend can display a 100% white-label ZGlowra modal
+   */
+  async chargeCoreTransaction({ order, user, addressSnapshot, items = [], channel = 'qris' }) {
+    const core = this.getCoreClient();
+    const normalizedChannel = CHANNEL_MAP[channel] ? channel : 'qris';
+    const meta = CHANNEL_MAP[normalizedChannel];
+    const basePayload = this.buildCommonPayload({ order, user, addressSnapshot, items });
+
+    let chargePayload;
+    if (normalizedChannel === 'qris') {
+      chargePayload = {
+        ...basePayload,
+        payment_type: 'qris',
+        custom_expiry: {
+          expiry_duration: 15,
+          unit: 'minute',
+        },
+      };
+    } else if (normalizedChannel === 'mandiri_va') {
+      chargePayload = {
+        ...basePayload,
+        payment_type: 'echannel',
+        echannel: {
+          bill_info1: 'Pembayaran:',
+          bill_info2: 'ZGlowra',
+        },
+        custom_expiry: {
+          expiry_duration: 24,
+          unit: 'hour',
+        },
+      };
+    } else {
+      const bankCode = normalizedChannel.replace('_va', '');
+      chargePayload = {
+        ...basePayload,
+        payment_type: 'bank_transfer',
+        bank_transfer: {
+          bank: bankCode,
+        },
+        custom_expiry: {
+          expiry_duration: 24,
+          unit: 'hour',
+        },
+      };
+    }
+
+    const response = await core.charge(chargePayload);
+    const qrAction = response.actions?.find(
+      (a) => a.name === 'generate-qr-code' || a.name === 'generate-qr-code-v2'
+    );
+    const vaObj = response.va_numbers?.[0] || null;
+    const expiryDate = parseGatewayExpiry(
+      response.expiry_time,
+      normalizedChannel === 'qris' ? 15 * 60 * 1000 : 24 * 60 * 60 * 1000
+    );
+
+    const instruction = {
+      channel: normalizedChannel,
+      channel_label: meta.label,
+      type: meta.type,
+      bank_name: meta.bankName,
+      amount: Math.round(Number(order.total)),
+      qr_url: qrAction?.url || null,
+      qr_string: response.qr_string || null,
+      va_number: vaObj?.va_number || response.permata_va_number || null,
+      biller_code: response.biller_code || null,
+      bill_key: response.bill_key || null,
+      expiry_time: expiryDate.toISOString(),
+      reference_id: response.transaction_id || null,
+    };
+
     return {
-      token: transaction.token,
-      redirect_url: transaction.redirect_url,
+      channel: normalizedChannel,
+      channel_label: meta.label,
+      transaction_id: response.transaction_id || null,
+      payment_type: response.payment_type || normalizedChannel,
+      transaction_status: response.transaction_status || 'pending',
+      expired_at: expiryDate,
+      instruction,
     };
   }
 
   /**
-   * Apply Midtrans transaction status (from webhook notification or status API sync)
+   * Apply gateway transaction status (from webhook notification or status API sync)
    */
   async applyMidtransStatus(payload) {
     const orderCode = payload?.order_id;
@@ -167,7 +282,7 @@ class MidtransService {
     const bankLabel = formatPaymentChannel(payload);
 
     if (!orderCode) {
-      throw new Error('order_id tidak ditemukan pada notifikasi Midtrans.');
+      throw new Error('Kode pesanan tidak ditemukan pada notifikasi pembayaran.');
     }
 
     const connection = await pool.getConnection();
@@ -189,9 +304,14 @@ class MidtransService {
 
       const order = orders[0];
       const [existingPayments] = await connection.query(
-        'SELECT id, status FROM payments WHERE order_id = ?',
+        'SELECT id, status, bank FROM payments WHERE order_id = ?',
         [order.id]
       );
+
+      const resolvedBankLabel =
+        bankLabel !== 'Pembayaran Otomatis'
+          ? bankLabel
+          : (existingPayments[0]?.bank || order.payment_method || 'Pembayaran Otomatis');
 
       const isPaid =
         txStatus === 'settlement' ||
@@ -212,7 +332,7 @@ class MidtransService {
                  verified_at = ${markVerified ? 'COALESCE(verified_at, NOW())' : 'verified_at'},
                  updated_at = NOW()
              WHERE order_id = ?`,
-            [bankLabel, order.total, payStatus, rejectedReason, txId, paymentType, txStatus || null, order.id]
+            [resolvedBankLabel, order.total, payStatus, rejectedReason, txId, paymentType, txStatus || null, order.id]
           );
         } else {
           await connection.query(
@@ -221,7 +341,7 @@ class MidtransService {
                midtrans_transaction_id, midtrans_payment_type, midtrans_transaction_status,
                status, rejected_reason, verified_at
              ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ${markVerified ? 'NOW()' : 'NULL'})`,
-            [order.id, bankLabel, order.total, txId, paymentType, txStatus || null, payStatus, rejectedReason]
+            [order.id, resolvedBankLabel, order.total, txId, paymentType, txStatus || null, payStatus, rejectedReason]
           );
         }
       };
@@ -234,7 +354,7 @@ class MidtransService {
             `UPDATE orders
              SET status = 'Diproses', payment_method = ?, paid_at = COALESCE(paid_at, NOW())
              WHERE id = ?`,
-            [bankLabel, order.id]
+            [resolvedBankLabel, order.id]
           );
 
           await connection.query(
@@ -242,25 +362,19 @@ class MidtransService {
              VALUES (?, 'Diproses', ?, NULL)`,
             [
               order.id,
-              `Pembayaran otomatis terkonfirmasi oleh ${bankLabel} (ID Transaksi: ${txId || '-'}). Pesanan sedang disiapkan.`,
+              `Pembayaran otomatis terkonfirmasi melalui ${resolvedBankLabel} (Ref: ${txId || '-'}). Pesanan sedang disiapkan.`,
             ]
           );
         }
       } else if (isPending) {
         await upsertPayment('pending', null, false);
-        if (order.status === 'Menunggu Pembayaran') {
-          await connection.query(
-            'UPDATE orders SET payment_method = ? WHERE id = ?',
-            [bankLabel, order.id]
-          );
-        }
       } else if (isFailed) {
         const statusText = txStatus === 'expire' ? 'kedaluwarsa' : txStatus === 'cancel' ? 'dibatalkan' : 'ditolak';
-        await upsertPayment('rejected', `Pembayaran Midtrans ${statusText} (${txStatus}).`, false);
+        await upsertPayment('rejected', `Pembayaran otomatis ${statusText}.`, false);
 
         if (!['Dibatalkan', 'Selesai', 'Diproses', 'Dikirim'].includes(order.status)) {
           shouldCancelOrderId = order.id;
-          cancelReason = `Pembayaran Midtrans ${statusText} (${txStatus}). Stok produk telah dikembalikan otomatis.`;
+          cancelReason = `Pembayaran otomatis ${statusText}. Stok produk telah dikembalikan otomatis.`;
         }
       }
 
@@ -286,13 +400,13 @@ class MidtransService {
   }
 
   /**
-   * Poll Midtrans Status API directly (very helpful for localhost testing without ngrok)
+   * Poll transaction status directly from payment gateway
    */
   async syncOrderStatus(orderCode) {
-    const snap = this.getSnapClient();
+    const core = this.getCoreClient();
     let statusResponse;
     try {
-      statusResponse = await snap.transaction.status(orderCode);
+      statusResponse = await core.transaction.status(orderCode);
     } catch (err) {
       const apiCode = err?.httpStatusCode || err?.ApiResponse?.status_code;
       if (String(apiCode) === '404') {
@@ -300,10 +414,10 @@ class MidtransService {
           found: true,
           orderCode,
           transaction_status: 'not_started',
-          message: 'Pelanggan belum memilih metode pembayaran di popup Midtrans.',
+          message: 'Menunggu pembayaran diselesaikan.',
         };
       }
-      throw new Error(err?.ApiResponse?.status_message || err?.message || 'Gagal memeriksa status transaksi Midtrans.');
+      throw new Error('Gagal memeriksa status pembayaran saat ini. Silakan coba beberapa saat lagi.');
     }
 
     const result = await this.applyMidtransStatus(statusResponse);
@@ -316,4 +430,3 @@ class MidtransService {
 
 export const midtransService = new MidtransService();
 export default midtransService;
-

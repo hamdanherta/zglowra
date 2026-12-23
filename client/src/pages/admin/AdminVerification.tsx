@@ -15,8 +15,8 @@ const STATUS_TABS = [
 
 const METHOD_FILTERS = [
   { key: 'all', label: 'Semua Metode' },
-  { key: 'Midtrans', label: 'Midtrans' },
-  { key: 'QRIS', label: 'QRIS' },
+  { key: 'Otomatis', label: 'Otomatis' },
+  { key: 'QRIS', label: 'QRIS Manual' },
   { key: 'Transfer', label: 'Transfer Bank' },
 ];
 
@@ -257,15 +257,15 @@ export const AdminVerification: React.FC = () => {
                     </button>
                   ) : (
                     <div className="w-full rounded-2xl bg-brand-soft p-4 mb-4 space-y-1 text-xs text-brand-text-body">
-                      <p className="font-bold text-brand-text">Verifikasi Otomatis Midtrans</p>
+                      <p className="font-bold text-brand-text">Pembayaran Verifikasi Otomatis</p>
                       <p>
-                        Status Gateway:{' '}
+                        Status Pembayaran:{' '}
                         <strong className="uppercase text-brand-text">
-                          {p.midtrans_transaction_status || p.status}
+                          {p.status === 'approved' ? 'Terverifikasi' : p.status === 'rejected' ? 'Gagal / Kedaluwarsa' : 'Menunggu'}
                         </strong>
                       </p>
                       <p className="font-mono text-[11px] break-all">
-                        ID: {p.midtrans_transaction_id || 'Menunggu pemilihan metode'}
+                        Ref: {p.midtrans_transaction_id || '-'}
                       </p>
                     </div>
                   )}

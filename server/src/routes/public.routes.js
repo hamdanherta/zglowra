@@ -328,29 +328,29 @@ router.post('/vouchers/check', async (req, res) => {
   }
 });
 
-// Midtrans Public Config (clientKey & snapUrl only, never serverKey)
-router.get('/payments/midtrans/config', (req, res) => {
+// White-label automatic payment availability & channels (no gateway brand exposed to frontend)
+router.get('/payments/gateway/status', (req, res) => {
   return res.json({
     success: true,
-    midtrans: midtransService.getPublicConfig(),
+    gateway: midtransService.getGatewayStatus(),
   });
 });
 
-// Midtrans HTTP Notification Webhook (register this URL in Midtrans Dashboard -> Settings -> Configuration)
+// Midtrans HTTP Notification Webhook (register this URL in Dashboard -> Settings -> Configuration)
 router.post('/payments/midtrans/notification', async (req, res) => {
   try {
     const payload = req.body || {};
     const valid = midtransService.verifySignature(payload);
     if (!valid) {
-      console.warn('[Midtrans Webhook] Invalid signature for order:', payload.order_id);
+      console.warn('[Payment Webhook] Invalid signature for order:', payload.order_id);
       return res.status(403).json({ success: false, message: 'Invalid signature key.' });
     }
 
     const result = await midtransService.applyMidtransStatus(payload);
-    console.log('[Midtrans Webhook] Processed:', result);
+    console.log('[Payment Webhook] Processed:', result);
     return res.status(200).json({ success: true, received: true, result });
   } catch (err) {
-    console.error('[Midtrans Webhook] Error:', err);
+    console.error('[Payment Webhook] Error:', err);
     return res.status(500).json({ success: false, message: err.message || 'Webhook processing failed.' });
   }
 });
