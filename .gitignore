@@ -38,3 +38,6 @@ server/uploads/products/*
 !server/uploads/products/.gitkeep
 server/uploads/misc/*
 !server/uploads/misc/.gitkeep
+
+# Local thesis reports (never push to GitHub)
+laporan/
